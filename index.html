@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fluxon — Unified KV Offloading for Long-Horizon LLM Serving</title>
+  <meta name="description" content="Fluxon unifies L2 (host memory) and L3 (distributed storage) KV caches behind one local–global abstraction: up to 1.81× lower latency and 1.36× higher throughput." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=6" />
+</head>
+<body>
+  <!-- ============================== header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top" aria-label="Fluxon home">
+        <svg class="mark" viewBox="0 0 64 48" aria-hidden="true">
+          <rect x="18" y="4" width="28" height="8" rx="4" fill="#a1a1aa" />
+          <rect x="11" y="20" width="42" height="8" rx="4" fill="url(#g1)" />
+          <rect x="4" y="36" width="56" height="8" rx="4" fill="url(#g1)" />
+          <path d="M53 24 C62 25 62 39 48 40 M11 24 C2 25 2 39 16 40" fill="none" stroke="#f3a37c" stroke-width="2" stroke-dasharray="3 3" />
+          <defs><linearGradient id="g1" x1="0" x2="1"><stop offset="0" stop-color="#f59e5b" /><stop offset="1" stop-color="#e8553a" /></linearGradient></defs>
+        </svg>
+        <span>FLUXON</span>
+      </a>
+      <nav class="nav">
+        <a href="#problem">Problem</a>
+        <a href="#design">Design</a>
+        <a href="#workloads">Workloads</a>
+        <a href="#evidence">Results</a>
+        <a class="pill ghost" href="#research">Paper ↗</a>
+        <a class="pill dark" href="https://github.com/Tele-AI/Fluxon" target="_blank" rel="noopener">Code <span class="pill-ico">↗</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ============================== hero -->
+    <section class="hero wrap">
+      <div class="hero-head reveal">
+        <h1 class="display">Fluxon</h1>
+        <p class="hero-sub">Unified <span class="tier-tug" id="tierTug" aria-label="L2 pulling L3 together"><span class="tug-halo" id="tugHalo" aria-hidden="true"></span><span class="tug-ghost" aria-hidden="true"></span><svg class="tug-svg" viewBox="0 0 96 34" aria-hidden="true"><path class="tug-rope-shadow" id="tugShadow" /><path class="tug-rope-base" id="tugRope" /><path class="tug-rope-twist" id="tugTwist" /><circle class="tug-knot" id="tugKnotL" r="2.3" /><circle class="tug-knot" id="tugKnotR" r="2.3" /></svg><span class="tug-node tug-l2" id="tugL2">L2</span><span class="tug-node tug-l3" id="tugL3">L3</span></span> KV caching for LLMs</p>
+      </div>
+      <figure class="media-card hero-media reveal">
+        <div class="media-chip"><span class="chip-ico">&#x2933;</span>L2 + L3 <span class="mono">unified</span></div>
+        <video id="heroVideo" src="media/fluxon-overview.mp4?v=2" poster="media/overview-poster.jpg?v=2" controls playsinline preload="metadata"></video>
+      </figure>
+      <div class="hero-foot reveal">
+        <p class="lede">Fluxon merges host memory and distributed storage into one local–global KV cache behind the inference engine, so long, repetitive contexts are stored once and reused everywhere.</p>
+        <div class="btn-row">
+          <a class="pill dark lg" href="#research">Read the paper <span class="pill-ico">&rarr;</span></a>
+          <a class="pill light lg" href="https://github.com/Tele-AI/Fluxon" target="_blank" rel="noopener">View code <span class="pill-ico">&#x2197;</span></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap stats">
+      <div class="stat reveal">
+        <div class="stat-num">1.81<span>&times;</span></div>
+        <p class="stat-label">lower average time to first token</p>
+        <p class="stat-src mono">1.09 s &rarr; 0.61 s &middot; LLaMA-1.3-8B &middot; ShareGPT</p>
+      </div>
+      <div class="stat reveal">
+        <div class="stat-num">1.36<span>&times;</span></div>
+        <p class="stat-label">higher throughput under shifting load</p>
+        <p class="stat-src mono">30.9 &rarr; 42.0 req/s &middot; Qwen3-VL-8B</p>
+      </div>
+      <div class="stat reveal">
+        <div class="stat-num">2.05<span>&times;</span></div>
+        <p class="stat-label">lower P95 end-to-end latency</p>
+        <p class="stat-src mono">3.75 s &rarr; 1.83 s &middot; same run</p>
+      </div>
+      <p class="footnote">Versus the strongest baseline (HiCache + Mooncake), same GPUs and the same aggregate L2 + L3 capacity, all on SGLang. TTFT: highest evaluated ShareGPT rate (&sect;5.2.2). Throughput / P95: elastic-memory experiment, one 4-GPU node plus one CPU-only node (&sect;5.3).</p>
+    </section>
+
+    <!-- ============================== problem -->
+    <section id="problem" class="section wrap" data-section="problem">
+      <h2 class="h2 reveal">Hierarchical KV caches grow capacity — <em>but waste it</em> in silos.</h2>
+      <div class="two-col reveal">
+        <p class="lead">Long-horizon workloads — agents, multi-turn chat, long documents — carry long, repetitive contexts. Offloading KV from GPU HBM to host DRAM (L2) and distributed SSD storage (L3) lets more of it be reused.</p>
+        <p class="muted">But each tier is typically run by an independent subsystem with its own cache and lifecycle state (e.g. SGLang HiCache for L2, Mooncake for L3). Without end-to-end coordination, the same KV is stored and moved over and over.</p>
+      </div>
+
+      <div class="cards3">
+        <article class="card reveal">
+          <div class="card-art">
+            <svg viewBox="0 0 240 120" aria-hidden="true">
+              <g class="ill">
+                <rect x="14" y="20" width="60" height="44" rx="6" /><rect x="90" y="20" width="60" height="44" rx="6" /><rect x="166" y="20" width="60" height="44" rx="6" />
+                <rect x="26" y="34" width="14" height="14" rx="3" class="b-a" /><rect x="44" y="34" width="14" height="14" rx="3" class="b-b" />
+                <rect x="102" y="34" width="14" height="14" rx="3" class="b-c" /><rect x="178" y="34" width="14" height="14" rx="3" class="b-a ghosted" />
+                <path d="M120 100 L44 66 M120 100 L120 66 M120 100 L196 66" class="route" />
+                <circle cx="120" cy="102" r="6" class="req" />
+              </g>
+            </svg>
+          </div>
+          <h3>Fragmented cache routing</h3>
+          <p>L2 state is private to each instance. A request can miss a prefix that already sits in another node’s memory; cache-aware routing helps but creates load imbalance.</p>
+        </article>
+        <article class="card reveal">
+          <div class="card-art">
+            <svg viewBox="0 0 240 120" aria-hidden="true">
+              <g class="ill">
+                <rect x="14" y="14" width="96" height="40" rx="6" /><rect x="130" y="14" width="96" height="40" rx="6" />
+                <rect x="14" y="70" width="212" height="36" rx="6" />
+                <rect x="28" y="26" width="16" height="16" rx="3" class="b-a" /><rect x="144" y="26" width="16" height="16" rx="3" class="b-a dup" />
+                <rect x="60" y="80" width="16" height="16" rx="3" class="b-a dup" /><rect x="164" y="26" width="16" height="16" rx="3" class="b-b" />
+                <path d="M44 34 C 90 0, 110 0, 144 34" class="copy" />
+              </g>
+            </svg>
+          </div>
+          <h3>Redundant data storage</h3>
+          <p>Identical KV blocks are materialized across replicas and across tiers. With four instances we measured <strong>~1× redundancy</strong> and up to <strong>670 GiB</strong> of redundant host-to-host copies (still ~350 GiB with cache-aware routing).</p>
+        </article>
+        <article class="card reveal">
+          <div class="card-art">
+            <svg viewBox="0 0 240 120" aria-hidden="true">
+              <g class="ill">
+                <rect x="20" y="40" width="200" height="34" rx="8" />
+                <rect x="20" y="40" width="100" height="34" rx="8" class="fill-local" />
+                <line x1="120" y1="28" x2="120" y2="86" class="lock" />
+                <text x="70" y="62" class="t">L2 fixed</text><text x="170" y="62" class="t">L3 fixed</text>
+                <path d="M60 100 h120" class="burst" />
+              </g>
+            </svg>
+          </div>
+          <h3>Static tier sizing</h3>
+          <p>Fixed per-tier capacities can’t follow shifting demand: bursts of remote retrieval and device-to-host offloading exhaust L2 and stall allocation while capacity elsewhere sits idle.</p>
+        </article>
+      </div>
+
+      <div class="callout reveal">
+        <div>
+          <p class="mono-label">Opportunity · 4 × Qwen3-VL-8B instances</p>
+          <p class="callout-text">At 5 requests/s, P95 TTFT reaches <strong>4.68 s</strong> with separate L2 and L3 — versus <strong>1.50 s</strong> with ideal global cache visibility.</p>
+        </div>
+        <p class="muted small">Performance depends not only on how much cache capacity is provisioned, but on how much of it can be shared for reusable KV state (Fig. 6d).</p>
+      </div>
+    </section>
+
+    <!-- ============================== design (interactive) -->
+    <section id="design" class="section wrap" data-section="design">
+      <h2 class="h2 reveal">One cache from <em>host memory</em> to the whole <em>cluster</em>.</h2>
+      <div class="two-col reveal">
+        <p class="lead">Fluxon recasts KV management from isolated physical tiers into a logical abstraction: a low-latency <em>local-private</em> region and a high-capacity <em>global-shared</em> region.</p>
+        <p class="muted">“Local” and “global” are metadata labels on slots inside one shared-memory segment — not separate memory areas. Each block lives once; any node can find it; and moving the boundary means relabeling, not copying.</p>
+      </div>
+
+      <div class="demo-card reveal" id="poolDemo">
+        <div class="demo-head">
+          <div>
+            <h3 class="demo-title">Same slots, different management.</h3>
+            <p class="demo-sub accent-text">Siloed tiers store duplicates. Fluxon keeps every block unique.</p>
+          </div>
+          <div class="demo-ctrl">
+            <button class="btn-sm primary" data-act="replay">Replay</button>
+          </div>
+        </div>
+        <div class="pool-grid">
+          <div class="pool">
+            <div class="pool-head"><span class="pool-name">Today: siloed L2 + L3</span><span class="tag warn">duplicates highlighted</span></div>
+            <div class="instances" id="siloL2"></div>
+            <div class="tier-label mono">L3 · distributed store (separately managed)</div>
+            <div class="cells l3" id="siloL3"></div>
+            <div class="pool-stat"><span class="mono-label">Unique KV blocks retained</span><b id="siloUnique">—</b></div>
+          </div>
+          <div class="pool fluxon">
+            <div class="pool-head"><span class="pool-name">Fluxon: unified local–global pool</span><span class="tag ok">every block unique</span></div>
+            <div class="node">
+              <div class="node-title mono">GPU node · local owner</div>
+              <div class="cells wide" id="fxGpu"></div>
+            </div>
+            <div class="node">
+              <div class="node-title mono">CPU-only node · local owner (global-shared)</div>
+              <div class="cells l3" id="fxCpu"></div>
+            </div>
+            <div class="pool-stat"><span class="mono-label">Unique KV blocks retained</span><b id="fxUnique">—</b></div>
+          </div>
+        </div>
+        <div class="slider-row">
+          <label for="pressure" class="mono-label">Local-private share</label>
+          <input type="range" id="pressure" min="0" max="100" value="50" />
+          <span class="mono small" id="pressureOut">local 50% · global 50%</span>
+        </div>
+        <div class="legend">
+          <span><i class="sw local"></i>local-private slot</span>
+          <span><i class="sw global"></i>global-shared slot</span>
+          <span><i class="sw dup"></i>duplicate copy</span>
+          <span class="muted">Drag the slider: the boundary moves by relabeling slots — no KV data is copied.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== mechanisms (accordion) -->
+    <section id="mechanisms" class="section wrap" data-section="mechanisms">
+      <h2 class="h2 reveal">Three ideas that make unification <em>practical</em>.</h2>
+
+      <div class="accordion-split reveal">
+        <div class="accordion" id="mechAcc">
+          <button class="acc-item open" data-idx="0">
+            <span class="acc-title">Local–global abstraction</span><span class="acc-pm">−</span>
+            <span class="acc-body">A shared-memory segment (Linux memfd) is mapped into every co-located inference process and registered as page-locked memory, so GPUs read and write cached KV directly over PCIe DMA — no staging copies. Capacity is labeled local-private (L2-like) or global-shared (L3-like).</span>
+          </button>
+          <button class="acc-item" data-idx="1">
+            <span class="acc-title">Decentralized cache management</span><span class="acc-pm">+</span>
+            <span class="acc-body">A local owner per node allocates, evicts and transfers its own blocks; a lightweight global coordinator only routes. On a local miss, the owner of the remote block pushes it with a one-sided RDMA WRITE — one coordinator interaction instead of a 3-way PUT/GET protocol.</span>
+          </button>
+          <button class="acc-item" data-idx="2">
+            <span class="acc-title">Elastic memory</span><span class="acc-pm">+</span>
+            <span class="acc-body">An EWMA trigger watches local memory pressure and global free capacity, then inflates or deflates the local region in bounded batches (≤ 64 MiB or 64 blocks, ≤ 4 batches/s, up to a 90% watermark) — relabeling slots with zero data movement.</span>
+          </button>
+        </div>
+        <div class="acc-preview">
+          <div class="preview-pane show" data-pane="0">
+            <svg viewBox="0 0 560 360" class="mech-svg" aria-label="Local-global abstraction">
+              <rect x="20" y="20" width="520" height="70" rx="10" class="box" />
+              <text x="40" y="48" class="lbl">Inference instances (SGLang)</text>
+              <g class="gpus"><rect x="40" y="58" width="100" height="20" rx="4" /><rect x="152" y="58" width="100" height="20" rx="4" /><rect x="264" y="58" width="100" height="20" rx="4" /><rect x="376" y="58" width="100" height="20" rx="4" /></g>
+              <path d="M140 92 v40 M310 92 v40" class="flow" /><text x="152" y="118" class="mini">KV offload / load · PCIe DMA</text>
+              <rect x="20" y="136" width="520" height="92" rx="10" class="box accent" />
+              <text x="40" y="162" class="lbl">Unified shared memory space · one copy per block</text>
+              <g id="lgCells"></g>
+              <path d="M280 230 v34" class="flow blue" /><text x="292" y="252" class="mini">RDMA</text>
+              <rect x="20" y="268" width="520" height="72" rx="10" class="box" />
+              <text x="40" y="294" class="lbl">CPU-only nodes · global-shared capacity</text>
+              <g id="lgCells2"></g>
+            </svg>
+          </div>
+          <div class="preview-pane" data-pane="1">
+            <svg viewBox="0 0 560 360" class="mech-svg" aria-label="KV load flow">
+              <text x="30" y="40" class="lbl">Centralized (existing): 3-way</text>
+              <rect x="30" y="56" width="110" height="44" rx="8" class="box" /><text x="85" y="83" class="c">Client</text>
+              <rect x="225" y="56" width="110" height="44" rx="8" class="box" /><text x="280" y="83" class="c">Master</text>
+              <rect x="420" y="56" width="110" height="44" rx="8" class="box" /><text x="475" y="83" class="c">Storage</text>
+              <path d="M140 70 H225" class="flow gray" /><path d="M225 86 H140" class="flow gray" /><path d="M140 96 C 260 140, 360 140, 420 96" class="flow gray" />
+              <text x="150" y="132" class="mini">❶ start · ❷ transfer · ❸ end</text>
+              <line x1="30" y1="170" x2="530" y2="170" class="sep" />
+              <text x="30" y="204" class="lbl accent-fill">Fluxon: route once, owner pushes</text>
+              <rect x="30" y="222" width="130" height="48" rx="8" class="box accent" /><text x="95" y="251" class="c">Local owner A</text>
+              <rect x="215" y="222" width="130" height="48" rx="8" class="box" /><text x="280" y="251" class="c">gCord (route)</text>
+              <rect x="400" y="222" width="130" height="48" rx="8" class="box accent" /><text x="465" y="251" class="c">Owner B</text>
+              <path d="M160 238 H215" class="flow" /><text x="164" y="232" class="mini">❶ miss</text>
+              <path d="M345 238 H400" class="flow" /><text x="350" y="232" class="mini">❷ GET</text>
+              <path d="M465 270 C 465 330, 95 330, 95 272" class="flow blue anim" /><text x="196" y="342" class="mini blue-fill">❸ one-sided RDMA WRITE into A’s registered slots</text>
+            </svg>
+          </div>
+          <div class="preview-pane" data-pane="2">
+            <svg viewBox="0 0 560 360" class="mech-svg" aria-label="Elastic memory">
+              <text x="30" y="44" class="lbl">Memory inflation / deflation</text>
+              <rect x="30" y="70" width="500" height="56" rx="10" class="box" />
+              <rect x="30" y="70" width="250" height="56" rx="10" class="local-fill" id="elasticBar" />
+              <line x1="280" y1="58" x2="280" y2="138" class="boundary" id="elasticLine" />
+              <text x="44" y="104" class="c-left">local-private</text><text x="516" y="104" class="c-right">global-shared</text>
+              <text x="30" y="178" class="mono-svg">x̄ₜ = α·xₜ + (1 − α)·x̄ₜ₋₁</text>
+              <text x="30" y="206" class="mini">signals: local pressure p, global free ratio g</text>
+              <text x="30" y="246" class="lbl">Trigger</text>
+              <text x="30" y="274" class="mini">p high, g free → shrink local (deflate) · opposite → grow local (inflate)</text>
+              <text x="30" y="300" class="mini">both congested → hold, rely on reclamation / backpressure</text>
+              <text x="30" y="334" class="mini">bounded batches: ≤ 64 MiB or 64 blocks · ≤ 4 batches/s · 90% watermark</text>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== showcase -->
+    <section id="workloads" class="section wrap">
+      <h2 class="h2 reveal">Fluxon across workloads</h2>
+      <div class="showcase">
+        <article class="show-card reveal" data-seek="53.7">
+          <div class="show-media"><video src="media/clip-traces.mp4?v=2" poster="media/clip-traces.jpg?v=2" autoplay muted loop playsinline></video><span class="show-play">Watch in context &rarr;</span></div>
+          <h3>Production traces</h3>
+          <p>Kimi Conversation and Tool&amp;Agent traces keep an 84&ndash;90% prefix-hit rate, so fewer requests fall back to recomputation.</p>
+        </article>
+        <article class="show-card reveal" data-seek="75.7">
+          <div class="show-media"><video src="media/clip-models.mp4?v=2" poster="media/clip-models.jpg?v=2" autoplay muted loop playsinline></video><span class="show-play">Watch in context &rarr;</span></div>
+          <h3>From 8B to 70B</h3>
+          <p>Lowest average TTFT at every tested ShareGPT rate across four models, up to 44.7% lower than HiCache + Mooncake.</p>
+        </article>
+        <article class="show-card reveal" data-seek="83.7">
+          <div class="show-media"><video src="media/clip-elastic.mp4?v=2" poster="media/clip-elastic.jpg?v=2" autoplay muted loop playsinline></video><span class="show-play">Watch in context &rarr;</span></div>
+          <h3>Shifting load</h3>
+          <p>The local&ndash;global boundary follows memory pressure: 42.0 req/s sustained versus 30.9 req/s for the strongest baseline.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============================== replay -->
+    <section id="replay" class="section wrap" data-section="replay">
+      <h2 class="h2 reveal">One conversation, replayed at its <em>real arrival times</em>.</h2>
+      <div class="two-col reveal">
+        <p class="lead">Both systems receive each turn at the same trace timestamp. Each request is a strip of 512-token blocks, colored by where its KV came from.</p>
+        <p class="muted">When a session returns after an idle gap — or lands on another instance — siloed tiers lose part of its prefix and recompute it. Fluxon finds it locally or pulls it from the global pool.</p>
+      </div>
+      <figure class="media-card wide reveal">
+        <div class="media-chip warn-chip"><span class="dot"></span>Prototype · simulated data</div>
+        <video src="media/session-replay.mp4?v=2" poster="media/replay-poster.jpg?v=2" controls playsinline muted loop preload="metadata"></video>
+        <figcaption class="mono-caption">Session-average TTFT matches Table 2a (Conversation, Qwen3-VL-8B): 2.33 s vs 1.83 s. Arrival times and block sources are synthetic.</figcaption>
+      </figure>
+    </section>
+
+    <!-- ============================== evidence (Evolving Infra / Arachne 3-card layout) -->
+    <section id="evidence" class="section wrap" data-section="evidence">
+      <h2 class="h2 reveal">What changes on <em>real workloads</em>?</h2>
+      <div class="two-col reveal">
+        <p class="lead">Start with end-to-end serving across production traces, model scales, and multi-node clusters. Then see how the cache adapts as load shifts, and isolate where the latency gain comes from.</p>
+        <p class="muted">Evaluated on up to 4 NVIDIA H100-80GB nodes (32 GPUs, 512 GiB DRAM, NVMe SSD, and 4×200 Gbps RDMA NICs per node). Every system runs on SGLang with the exact same aggregate L2 + L3 capacity — differing only in how lower-tier KV state is partitioned and managed.</p>
+      </div>
+
+      <!-- Card 1: Whole-system benchmarks (3-tab paired annotated vertical bar charts) -->
+      <article class="ev-card reveal" id="evWhole">
+        <header class="ev-head">
+          <div class="ev-head-top">
+            <div>
+              <h3>Does the whole system help?</h3>
+              <p class="ev-answer">Lowest prefill and decode latency across production traces, 8B–70B models, and 8–32 GPU clusters.</p>
+            </div>
+            <div class="mini-tabs" id="traceModelTabs" aria-label="Production trace model size">
+              <button class="m-tab active" data-tmodel="8b" type="button">Qwen3-VL-8B</button>
+              <button class="m-tab" data-tmodel="32b" type="button">Qwen3-VL-32B</button>
+            </div>
+          </div>
+          <p class="ev-meta mono" id="evWholeMeta">Table 2 &middot; 4 H100 GPUs (512 GiB DRAM) &middot; Kimi Conversation &amp; Tool&amp;Agent production traces</p>
+        </header>
+
+        <div class="ev-tabs" role="tablist" aria-label="Benchmark suite">
+          <button class="ev-tab active" data-evtab="traces" type="button">Production traces <span class="mono">Kimi · 8B &amp; 32B</span></button>
+          <button class="ev-tab" data-evtab="models" type="button">Model scale <span class="mono">ShareGPT · 8B → 70B</span></button>
+          <button class="ev-tab" data-evtab="scale" type="button">Storage &amp; cluster <span class="mono">3 TiB SSD · 32 GPUs</span></button>
+        </div>
+
+        <div class="chart-pair">
+          <div class="chart-box">
+            <h4 class="chart-title" id="evTitleL">Average time to first token (TTFT)</h4>
+            <p class="chart-sub" id="evSubL">Seconds &middot; lower is better</p>
+            <svg id="evChartL" viewBox="0 0 460 250" class="ev-svg" role="img" aria-label="Left benchmark comparison chart"></svg>
+          </div>
+          <div class="chart-box">
+            <h4 class="chart-title" id="evTitleR">Average time per output token (TPOT)</h4>
+            <p class="chart-sub" id="evSubR">Milliseconds &middot; lower is better</p>
+            <svg id="evChartR" viewBox="0 0 460 250" class="ev-svg" role="img" aria-label="Right benchmark comparison chart"></svg>
+          </div>
+        </div>
+
+        <div class="ev-legend">
+          <span><i class="sw sw-lm"></i>LMCache + Mooncake</span>
+          <span><i class="sw sw-hi"></i>HiCache + Mooncake</span>
+          <span><i class="sw sw-fx"></i>Fluxon</span>
+        </div>
+
+        <p class="ev-takeaway" id="evWholeTake"></p>
+
+        <details class="ev-drawer">
+          <summary>Full 4-system Table 2 (including InfiniStore, P50 &amp; P99 tail latency) &amp; measurement notes</summary>
+          <div class="drawer-body drawer-prose">
+            <table class="tbl" id="t2FullTable"></table>
+            <p style="margin-top:12px"><strong>P99 tail latency (Fig. 13):</strong> Fluxon achieves the lowest P99 TTFT on 8B Conversation (<strong>12.46 s</strong>, 7.9–24.6% below baselines) and 32B Tool&amp;Agent (<strong>92.96 s</strong>, 5.2–23.7% below baselines). On 8B Tool&amp;Agent, HiCache + Mooncake is slightly lower (18.98 s vs 19.63 s, while Fluxon beats LMCache + Mooncake by 10.8% and InfiniStore by 30.6%); on 32B Conversation, LMCache + Mooncake reaches 34.96 s vs Fluxon’s 38.38 s (20.4% below HiCache + Mooncake).</p>
+            <p><strong>ShareGPT &amp; scalability protocols (§5.2.2, §5.4):</strong> ShareGPT requests arrive via a Poisson process (up to 40 req/s on 4×TP=1 8B instances; up to 16 req/s on 2×TP=2 32B and 1×TP=4 70B). InfiniStore is omitted from multi-node scaling (§5.4) because its multi-node setup could not be configured reliably on the testbed.</p>
+          </div>
+        </details>
+      </article>
+
+      <!-- Card 2: Dynamic 400s load-shift replay + boundary strip + hero stat rail -->
+      <article class="ev-card reveal" id="evShift">
+        <header class="ev-head">
+          <h3>Can it keep up when demand shifts?</h3>
+          <p class="ev-answer">The local–global boundary moves in place. Throughput and tail latency hold steady.</p>
+          <p class="ev-meta mono">Qwen3-VL-8B &middot; 1 GPU node (4 H100s, 512 GiB) + 1 CPU-only node (512 GiB) &middot; 400 s ShareGPT load-shift replay (Fig. 17)</p>
+        </header>
+        <p class="ev-intro">Under bursty concurrency, fixed L2 partitions either exhaust host staging buffers or leave capacity stranded. Fluxon tracks EWMA pressure and relabels local vs. global slots without copying KV bytes.</p>
+
+        <div class="replay-split">
+          <div class="replay-box">
+            <div class="rep-top">
+              <div>
+                <p class="rep-kicker mono">Shifting concurrency &rarr; elastic boundary</p>
+                <p class="rep-sub">400 s trace replayed across three load regimes</p>
+              </div>
+              <button class="btn-sm" id="shiftToggle" type="button">Pause</button>
+            </div>
+
+            <div class="replay-phases three">
+              <button class="rep-phase active" data-start="0" type="button">
+                <strong>Ramp &amp; bursts</strong>
+                <span class="mono">0–120 s</span>
+              </button>
+              <button class="rep-phase" data-start="6" type="button">
+                <strong>Peak surge</strong>
+                <span class="mono">120–260 s</span>
+              </button>
+              <button class="rep-phase" data-start="13" type="button">
+                <strong>Shifting waves</strong>
+                <span class="mono">260–400 s</span>
+              </button>
+            </div>
+            <div class="rep-track" aria-hidden="true">
+              <div class="rep-fill" id="shiftFill"></div>
+            </div>
+
+            <div class="rep-live">
+              <p class="rep-live-hdr mono" id="shiftWindowLbl">TRACE 160 / 400 S &middot; PEAK SURGE</p>
+              <div class="cv-meters" id="shiftMeters"></div>
+            </div>
+
+            <div class="rep-strip-sec">
+              <p class="rep-live-hdr mono">Host memory slot partition under current pressure (16 segments)</p>
+              <div class="strip-row">
+                <div class="strip-meta">
+                  <strong>HiCache + Mooncake</strong>
+                  <span class="mono" id="hiPartLbl">Static 50% L2 / 50% L3 &middot; L2 saturated</span>
+                </div>
+                <div class="slot-strip" id="slotStripHi"></div>
+              </div>
+              <div class="strip-row">
+                <div class="strip-meta">
+                  <strong class="accent-text">Fluxon</strong>
+                  <span class="mono" id="fxPartLbl">Elastic 75% local / 25% global &middot; 0 copies</span>
+                </div>
+                <div class="slot-strip" id="slotStripFx"></div>
+              </div>
+              <p class="rep-foot mono">L = local-private slot · G = global-shared slot · ! = stalled/evicted L2 slot behind a fixed tier wall.</p>
+            </div>
+          </div>
+
+          <aside class="stat-rail" aria-label="400-second shifting-load summary">
+            <p class="rail-eyebrow mono">Sustained over 400 s</p>
+            <div class="rail-stat">
+              <div class="stat-big">1.36<span>&times;</span></div>
+              <p class="stat-desc">higher average throughput than HiCache + Mooncake</p>
+              <p class="stat-delta mono">30.9 &rarr; 42.0 req/s (3.44&times; vs LMCache)</p>
+            </div>
+            <div class="rail-stat">
+              <div class="stat-big">2.05<span>&times;</span></div>
+              <p class="stat-desc">lower mean P95 end-to-end latency</p>
+              <p class="stat-delta mono">3.75 s &rarr; 1.83 s (vs 5.36 s LMCache)</p>
+            </div>
+            <p class="rail-note">Boundary updates run in bounded batches (&le; 64 MiB or 64 blocks, &le; 4 batches/s, 90% watermark) with zero data movement. Brief dips at 60–80 s and 180–200 s reflect short EWMA adaptation lag after abrupt load jumps.</p>
+          </aside>
+        </div>
+
+        <details class="ev-drawer">
+          <summary>400-second throughput &amp; P95 E2E latency trace (Fig. 17)</summary>
+          <div class="drawer-body">
+            <div class="box-top" style="margin-bottom:6px">
+              <p class="chart-sub" id="fig17Sub" style="margin:0">ShareGPT varying concurrency &middot; Qwen3-VL-8B &middot; shaded bands mark rapid load shifts (60–80 s, 180–200 s)</p>
+              <div class="mini-tabs" id="fig17Tabs">
+                <button class="m-tab active" data-f17="qps" type="button">Throughput (QPS)</button>
+                <button class="m-tab" data-f17="p95" type="button">P95 E2E latency</button>
+              </div>
+            </div>
+            <svg id="fig17Svg" viewBox="0 0 540 230" class="data-svg drawer-svg" role="img" aria-label="400-second throughput and P95 latency trace"></svg>
+            <div class="bal-stats mono" id="fig17Stats"></div>
+          </div>
+        </details>
+      </article>
+
+      <!-- Card 3: Root-cause attribution (cache hit retention + architecture breakdown + TBT SLO) -->
+      <article class="ev-card reveal" id="evAttr">
+        <header class="ev-head">
+          <h3>Where does the improvement come from?</h3>
+          <p class="ev-answer">84–90% prefix-cache hit rates without putting a centralized master on L2.</p>
+          <p class="ev-meta mono">Qwen3-VL-8B &amp; LLaMA-1.3-8B/70B &middot; 5-min cache-hit replay, protocol characterization &amp; TBT SLO &middot; Figs. 6, 15 &amp; 16</p>
+        </header>
+
+        <div class="chart-pair">
+          <div class="chart-box">
+            <div class="box-top">
+              <div>
+                <h4 class="chart-title">Unified capacity stops prefix eviction thrashing.</h4>
+                <p class="chart-sub">Cache hit rate (%) &middot; 60–300 s (5 s windows, Fig. 16)</p>
+              </div>
+              <div class="mini-tabs" id="hitTabs">
+                <button class="m-tab active" data-hit="sharegpt" type="button">ShareGPT</button>
+                <button class="m-tab" data-hit="tool" type="button">Tool&amp;Agent</button>
+              </div>
+            </div>
+            <svg id="evHitSvg" viewBox="0 0 460 235" class="ev-svg" role="img" aria-label="Prefix cache hit rate over time"></svg>
+            <div class="ev-legend inline">
+              <span><i class="sw sw-inf"></i>InfiniStore</span>
+              <span><i class="sw sw-lm"></i>LMCache+MC</span>
+              <span><i class="sw sw-hi"></i>HiCache+MC</span>
+              <span><i class="sw sw-fx"></i>Fluxon</span>
+            </div>
+            <p class="box-note" id="hitNote">After warm-up (0–60 s), Fluxon sustains 84.5–89.5% hit rate across 120–240 s while siloed tiers evict and recompute first-round session prefixes.</p>
+          </div>
+
+          <div class="chart-box attr-right">
+            <div>
+              <h4 class="chart-title">Global sharing without centralized L2 overhead.</h4>
+              <p class="chart-sub">Tool&amp;Agent (Qwen3-VL-8B) &middot; avg TTFT relative to Fluxon &middot; lower is better</p>
+              <div class="norm-bars" id="attrNormBars"></div>
+              <p class="box-note">Multi-step agent loops amplify tier boundary costs: glued 3-layer stacks (InfiniStore) incur 2.25&times; higher prefill latency than Fluxon’s single shared-memory pool.</p>
+            </div>
+            <div class="attr-callout">
+              <p>Subsuming L2 into centralized Mooncake <em>inflates</em> latency by <strong class="accent-text">+20%</strong> (Fig. 6c) via 3-way PUT/GET round trips, while separate L2+L3 copies up to <strong class="accent-text">670 GiB</strong> across host DRAM (Fig. 6b) and widens P95 TTFT from <strong class="accent-text">1.50 s to 4.68 s</strong> (Fig. 6d). Fluxon’s local owner keeps hits on direct PCIe DMA and preserves <strong class="accent-text">95.5–99.7%</strong> TBT decode SLO attainment (Fig. 15).</p>
+            </div>
+          </div>
+        </div>
+
+        <details class="ev-drawer">
+          <summary>Decoding TBT SLO attainment across request rates (Fig. 15 &middot; LLaMA-1.3-8B &amp; 70B)</summary>
+          <div class="drawer-body">
+            <div class="box-top" style="margin-bottom:6px">
+              <p class="chart-sub" id="sloSub" style="margin:0">Conversation requests with Poisson arrivals &middot; TBT SLO = 50 ms (8B) / 100 ms (70B)</p>
+              <div class="mini-tabs" id="sloTabs">
+                <button class="m-tab active" data-slo="8b" type="button">LLaMA-1.3-8B</button>
+                <button class="m-tab" data-slo="70b" type="button">LLaMA-1.3-70B</button>
+              </div>
+            </div>
+            <svg id="sloSvg" viewBox="0 0 540 225" class="data-svg drawer-svg" role="img" aria-label="TBT SLO attainment versus request rate"></svg>
+            <p class="small muted" id="sloNote" style="margin:8px 0 0"></p>
+          </div>
+        </details>
+      </article>
+    </section>
+
+    <!-- ============================== research band (Arachne / Evolving Infra style) -->
+    <section id="research" class="research-band" data-section="research">
+      <div class="wrap research-inner">
+        <div class="eyebrow reveal"><span>The research</span><span>TeleAI &middot; Apache-2.0 Open Source</span></div>
+        <div class="research-head reveal">
+          <div>
+            <h2 class="h2">Built for <em>long-horizon</em> LLM serving.</h2>
+            <p class="paper-title">Bridging L2–L3: A Unified KV Offloading System for Serving Large-Scale Language Models</p>
+          </div>
+          <div class="btn-row">
+            <a class="btn-solid" href="https://github.com/Tele-AI/Fluxon" target="_blank" rel="noopener">Code ↗</a>
+            <a class="btn-outline" href="https://tele-ai.github.io/Fluxon/" target="_blank" rel="noopener">Docs ↗</a>
+          </div>
+        </div>
+        <p class="authors reveal">Yuankai Fan<sup>1</sup>, Yichen Zhong<sup>1</sup>, Jiaqiang Ma<sup>1</sup>, Jianyu Ren<sup>1</sup>, Jiawei Shao<sup>1</sup>, Xuelong Li<sup>1,*</sup></p>
+        <p class="affil reveal mono small"><sup>1</sup> Institute of Artificial Intelligence (TeleAI), China Telecom &middot; * Corresponding author</p>
+
+        <div class="code-card reveal" id="bibtex">
+          <div class="code-head"><span class="mono">BibTeX &middot; Fluxon</span><button class="btn-sm" id="copyBib" type="button">Copy</button></div>
+<pre id="bibText">@misc{fan2026fluxon,
+  title  = {Bridging L2--L3: A Unified KV Offloading System for
+            Serving Large-Scale Language Models},
+  author = {Fan, Yuankai and Zhong, Yichen and Ma, Jiaqiang and
+            Ren, Jianyu and Shao, Jiawei and Li, Xuelong},
+  year   = {2026},
+  url    = {https://github.com/Tele-AI/Fluxon}
+}</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============================== footer -->
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <a class="brand small" href="#top"><span>FLUXON</span></a>
+      <span class="muted">Unified KV offloading for long-horizon LLM serving.</span>
+      <a href="#top" class="back-top mono">Back to top ↑</a>
+    </div>
+  </footer>
+
+  <script src="main.js?v=6"></script>
+</body>
+</html>

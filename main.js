@@ -906,6 +906,531 @@
   }));
   drawSlo('8b');
 
+  // ------------------------------------------------------------ 3-state KV cache tier unification micro-animation
+  const tierCtrl = (function initTierExplainer() {
+    const card = $('#tierExplainer');
+    const svg = $('#tierSvg');
+    if (!card || !svg) return null;
+
+    const TIER_MODES = [
+      {
+        title: 'GPU-only caching — HBM capacity wall',
+        sub: 'Active KV fits only in scarce GPU HBM. Idle session prefixes are evicted between turns and must be recomputed from scratch on the next turn.',
+        badge: 'Evicted from HBM · Full O(L²) prefill recompute',
+        makespan: 48,
+        speedLbl: '1.00×',
+      },
+      {
+        title: 'Siloed hierarchical tiers — duplicate copies & fixed walls',
+        sub: 'Each instance manages a private L2 DRAM pool above an external L3 store. Cross-instance turns pay 3-way master lookups and materialize duplicate copies.',
+        badge: 'Duplicate L2 + L3 copies · 3-way transfer hops',
+        makespan: 28,
+        speedLbl: '0.58×',
+      },
+      {
+        title: 'Unified local–global pool — stored once, elastic boundary',
+        sub: 'One shared slot pool across host and cluster memory: local hits use zero-copy PCIe DMA, remote owners push in one RDMA hop, and the boundary moves by relabeling.',
+        badge: '1 unique copy · 0-copy DMA / 1-hop RDMA',
+        makespan: 15.5,
+        speedLbl: '0.32×',
+      },
+    ];
+
+    const openByParam = new URLSearchParams(location.search).get('tierdemo') === '1';
+    let modeIdx = 2;
+    let autoCycle = !SHOT;
+    let hovered = false;
+    let visible = openByParam;
+    let rafId = null;
+    let holdTimer = null;
+
+    const tabs = $$('.dp-tab', card);
+    const autoBtn = $('#tierAutoBtn');
+    const closeBtn = $('#tierCloseBtn');
+    const titleEl = $('#tierTitle');
+    const subEl = $('#tierSub');
+    const badgeEl = $('#tierBadge');
+
+    function syncAutoBtn() {
+      if (!autoBtn) return;
+      autoBtn.setAttribute('aria-pressed', String(autoCycle));
+      autoBtn.textContent = autoCycle ? 'Auto' : 'Paused';
+    }
+
+    function stopTimers() {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    }
+
+    function drawBox(parent, x, y, w, h, rx, fill, stroke, dash = '') {
+      return el('rect', { x, y, width: w, height: h, rx, fill, stroke, 'stroke-width': 1.2, 'stroke-dasharray': dash }, parent);
+    }
+
+    function drawTxt(parent, x, y, str, { size = 11, weight = 500, fill = '#27272a', anchor = 'middle', mono = true } = {}) {
+      const t = el('text', {
+        x, y, 'text-anchor': anchor, fill,
+        'font-family': mono ? 'IBM Plex Mono' : 'Space Grotesk',
+        'font-size': size, 'font-weight': weight,
+      }, parent);
+      t.textContent = str;
+      return t;
+    }
+
+    function renderTier(idx, animate = false) {
+      stopTimers();
+      modeIdx = idx;
+      const cfg = TIER_MODES[idx];
+
+      tabs.forEach((b) => b.classList.toggle('active', +b.dataset.tier === idx));
+      titleEl.textContent = cfg.title;
+      subEl.textContent = cfg.sub;
+      badgeEl.textContent = cfg.badge;
+
+      svg.innerHTML = '';
+      const defs = el('defs', {}, svg);
+      const pat = el('pattern', { id: 'tierMissDot', width: 7, height: 7, patternUnits: 'userSpaceOnUse' }, defs);
+      el('rect', { width: 7, height: 7, fill: '#fdf2f2' }, pat);
+      el('circle', { cx: 3.5, cy: 3.5, r: 0.95, fill: '#e09490' }, pat);
+
+      // Divider between Left (Memory Layout) and Right (Prefill Timeline for Returning Session)
+      el('line', { x1: 392, y1: 14, x2: 392, y2: 174, stroke: '#e4e4e7', 'stroke-dasharray': '3 3' }, svg);
+      drawTxt(svg, 200, 18, 'MEMORY LAYOUT (2 INSTANCES · PREFIX P)', { size: 10, weight: 600, fill: '#8e8e98' });
+      drawTxt(svg, 654, 18, 'NEXT-TURN PREFILL TIMELINE (INST 2)', { size: 10, weight: 600, fill: '#8e8e98' });
+
+      // ---------------- Left panel: 3 architecture diagrams
+      if (idx === 0) {
+        // Mode 0: GPU-only HBM (tight capacity, P evicted)
+        drawBox(svg, 22, 32, 166, 60, 7, '#f8fafc', '#cbd5e1');
+        drawTxt(svg, 34, 49, 'Inst 1 · GPU HBM (L1)', { size: 10.5, weight: 600, anchor: 'start', mono: false });
+        ['A', 'B', 'C', 'D'].forEach((b, i) => {
+          drawBox(svg, 34 + i * 36, 58, 31, 22, 4, '#e2e8f0', '#94a3b8');
+          drawTxt(svg, 49.5 + i * 36, 73, b, { size: 10, weight: 600, fill: '#475569' });
+        });
+
+        drawBox(svg, 206, 32, 166, 60, 7, '#f8fafc', '#cbd5e1');
+        drawTxt(svg, 218, 49, 'Inst 2 · GPU HBM (L1)', { size: 10.5, weight: 600, anchor: 'start', mono: false });
+        ['E', 'F', 'G', 'H'].forEach((b, i) => {
+          drawBox(svg, 218 + i * 36, 58, 31, 22, 4, '#e2e8f0', '#94a3b8');
+          drawTxt(svg, 233.5 + i * 36, 73, b, { size: 10, weight: 600, fill: '#475569' });
+        });
+
+        drawBox(svg, 22, 106, 350, 56, 7, 'url(#tierMissDot)', '#e08b88', '4 3');
+        drawTxt(svg, 197, 130, 'No lower-tier cache · Prefix P evicted when idle', { size: 11, weight: 600, fill: '#b91c1c', mono: false });
+        drawTxt(svg, 197, 148, 'Turn k+1 on Inst 2 → MISS → recompute all prefix tokens', { size: 10, fill: '#991b1b' });
+      } else if (idx === 1) {
+        // Mode 1: Siloed L2 + L3 (duplicate P in Inst 1 L2, L3, and copied into Inst 2 L2)
+        drawBox(svg, 22, 30, 164, 66, 7, '#fff', '#cbd5e1');
+        drawTxt(svg, 32, 46, 'Inst 1 · Private L2', { size: 10.5, weight: 600, anchor: 'start', mono: false });
+        ['P1', 'P2', 'A', 'B'].forEach((b, i) => {
+          const isP = b.startsWith('P');
+          drawBox(svg, 32 + i * 36, 56, 31, 26, 4, isP ? '#fdeee6' : '#f1f5f9', isP ? '#e8602c' : '#cbd5e1');
+          drawTxt(svg, 47.5 + i * 36, 73, b, { size: 10, weight: 600, fill: isP ? '#b9461b' : '#64748b' });
+        });
+
+        // Fixed wall icon between private L2s
+        el('line', { x1: 197, y1: 32, x2: 197, y2: 96, stroke: '#18181b', 'stroke-width': 2.2 }, svg);
+
+        drawBox(svg, 208, 30, 164, 66, 7, '#fff', '#e08b88');
+        drawTxt(svg, 218, 46, 'Inst 2 · Private L2', { size: 10.5, weight: 600, anchor: 'start', mono: false });
+        ['P1*', 'P2*', 'E', 'F'].forEach((b, i) => {
+          const isDup = b.endsWith('*');
+          drawBox(svg, 218 + i * 36, 56, 31, 26, 4, isDup ? '#fde8e8' : '#f1f5f9', isDup ? '#dc2626' : '#cbd5e1', isDup ? '3 2' : '');
+          drawTxt(svg, 233.5 + i * 36, 73, b.replace('*', ''), { size: 10, weight: 600, fill: isDup ? '#b91c1c' : '#64748b' });
+        });
+
+        drawBox(svg, 22, 108, 350, 56, 7, '#f8fafc', '#94a3b8');
+        drawTxt(svg, 34, 124, 'External L3 Store (separate master)', { size: 10.5, weight: 600, anchor: 'start', mono: false });
+        ['P1 (dup)', 'P2 (dup)', 'C', 'D'].forEach((b, i) => {
+          const isDup = b.includes('dup');
+          drawBox(svg, 34 + i * 82, 132, 74, 23, 4, isDup ? '#fde8e8' : '#e2e8f0', isDup ? '#dc2626' : '#94a3b8');
+          drawTxt(svg, 71 + i * 82, 147, b, { size: 9.5, weight: 600, fill: isDup ? '#b91c1c' : '#475569' });
+        });
+      } else {
+        // Mode 2: Unified Local-Global Pool (1 unique copy, relabeled elastic boundary)
+        drawBox(svg, 22, 30, 350, 80, 8, '#fffaf7', '#e8602c');
+        drawTxt(svg, 34, 48, 'Unified Shared Pool (Linux memfd + RDMA)', { size: 11, weight: 700, fill: '#b9461b', anchor: 'start', mono: false });
+        const slots = [
+          { lbl: 'P1', loc: true }, { lbl: 'P2', loc: true }, { lbl: 'A', loc: true }, { lbl: 'E', loc: true },
+          { lbl: 'B', loc: false }, { lbl: 'C', loc: false }, { lbl: 'D', loc: false }, { lbl: 'F', loc: false },
+        ];
+        slots.forEach((s, i) => {
+          const sx = 34 + i * 41;
+          drawBox(svg, sx, 60, 36, 32, 4.5, s.loc ? '#fdeee6' : '#fef3c7', s.loc ? '#e8602c' : '#d97706');
+          drawTxt(svg, sx + 18, 80, s.lbl, { size: 10.5, weight: 700, fill: s.loc ? '#b9461b' : '#92400e' });
+        });
+        // Elastic movable boundary line between slot 3 and 4
+        el('line', { x1: 195.5, y1: 54, x2: 195.5, y2: 100, stroke: '#18181b', 'stroke-width': 2, 'stroke-dasharray': '3 2' }, svg);
+        drawBox(svg, 154, 95, 83, 15, 7.5, '#18181b', '#18181b');
+        drawTxt(svg, 195.5, 105.5, '⇄ 0-copy label', { size: 8.8, weight: 600, fill: '#fff' });
+
+        drawBox(svg, 22, 118, 350, 46, 7, '#f8fafc', '#cbd5e1');
+        drawTxt(svg, 197, 137, 'Inst 1 & Inst 2 map the same physical slots', { size: 10.8, weight: 600, fill: '#18181b', mono: false });
+        drawTxt(svg, 197, 153, 'Local hit: direct PCIe DMA · Remote node: 1-hop RDMA push', { size: 9.8, fill: '#5f5f69' });
+      }
+
+      // ---------------- Right panel: Prefill execution timeline (shared 50-unit scale)
+      const ox = 418, oy = 38, pw = 480, ph = 112;
+      const maxT = 50;
+      const X = (t) => ox + (t / maxT) * pw;
+
+      for (let i = 0; i <= 5; i++) {
+        const t = i * 10;
+        el('line', {
+          x1: X(t), y1: oy, x2: X(t), y2: oy + ph,
+          stroke: i === 0 ? '#d4d4d8' : '#ececef',
+          'stroke-dasharray': i === 0 ? '' : '3 3',
+        }, svg);
+      }
+      el('line', { x1: ox, y1: oy + ph, x2: ox + pw, y2: oy + ph, stroke: '#d4d4d8' }, svg);
+
+      const segs = idx === 0
+        ? [
+            { t0: 0, t1: 41, kind: 'miss', lines: ['Recompute evicted prefix on GPU (O(L²))'] },
+            { t0: 41, t1: 48, kind: 'hit', lines: ['New'] },
+          ]
+        : idx === 1
+        ? [
+            { t0: 0, t1: 9.5, kind: 'miss', lines: ['3-way', 'RPC'] },
+            { t0: 9.5, t1: 21, kind: 'rdma', lines: ['L3 pull', '+ L2 copy'] },
+            { t0: 21, t1: 28, kind: 'hit', lines: ['New'] },
+          ]
+        : [
+            { t0: 0, t1: 8.5, kind: 'hit', lines: ['0-copy DMA', '1-hop RDMA'] },
+            { t0: 8.5, t1: 15.5, kind: 'hit2', lines: ['New'] },
+          ];
+
+      const barNodes = [];
+      const barY = oy + 26, barH = 58;
+      const drawSegLines = (g, cx, lines, size, fill) => {
+        if (lines.length === 1) {
+          drawTxt(g, cx, barY + barH / 2 + 4, lines[0], { size, weight: 600, fill });
+        } else {
+          drawTxt(g, cx, barY + barH / 2 - 3, lines[0], { size, weight: 600, fill });
+          drawTxt(g, cx, barY + barH / 2 + 11, lines[1], { size, weight: 600, fill });
+        }
+      };
+      segs.forEach((s) => {
+        const x = X(s.t0), w = Math.max(4, X(s.t1) - X(s.t0));
+        const g = el('g', {}, svg);
+        if (s.kind === 'miss') {
+          drawBox(g, x, barY, w, barH, 5, 'url(#tierMissDot)', '#e08b88', '4 3');
+          drawSegLines(g, x + w / 2, s.lines, w > 140 ? 10.8 : 9.6, '#991b1b');
+        } else if (s.kind === 'rdma') {
+          drawBox(g, x, barY, w, barH, 5, '#4c7fe0', '#fff');
+          drawSegLines(g, x + w / 2, s.lines, 9.8, '#fff');
+        } else {
+          const fill = s.kind === 'hit2' ? '#f28b63' : '#e8602c';
+          drawBox(g, x, barY, w, barH, 5, fill, '#fff');
+          drawSegLines(g, x + w / 2, s.lines, 9.6, '#fff');
+        }
+        barNodes.push({ g, t0: s.t0 });
+      });
+
+      // Finish makespan marker
+      const msG = el('g', {}, svg);
+      const fx = X(cfg.makespan);
+      el('line', { x1: fx, y1: oy - 2, x2: fx, y2: oy + ph + 4, stroke: '#18181b', 'stroke-width': 2, 'stroke-dasharray': '4 3' }, msG);
+      const tagW = 54;
+      const tagX = Math.min(ox + pw - tagW, Math.max(ox, fx - tagW / 2));
+      drawBox(msG, tagX, oy - 16, tagW, 17, 8.5, '#18181b', '#18181b');
+      drawTxt(msG, tagX + tagW / 2, oy - 4, cfg.speedLbl, { size: 10, weight: 600, fill: '#fff' });
+
+      if (cfg.makespan < 48) {
+        const bx = X(48);
+        el('line', { x1: bx, y1: oy + 4, x2: bx, y2: oy + ph - 2, stroke: '#d4d4d8', 'stroke-width': 1.2, 'stroke-dasharray': '2 3' }, svg);
+        drawTxt(svg, bx, oy + ph + 14, 'recompute (1.00×)', { size: 9.2, fill: '#8e8e98', anchor: 'end' });
+      }
+      drawTxt(svg, ox + pw / 2, oy + ph + 28, 'TIME TO FIRST TOKEN (SAME RETURNING MULTI-TURN REQUEST)', { size: 9.8, fill: '#8e8e98' });
+
+      if (animate && !SHOT) {
+        const sweep = el('line', { x1: ox, y1: oy, x2: ox, y2: oy + ph, stroke: '#e8602c', 'stroke-width': 2 }, svg);
+        barNodes.forEach(({ g }) => { g.style.opacity = '0.22'; });
+        msG.style.opacity = '0';
+
+        const dur = 1750;
+        const start = performance.now();
+        const step = (now) => {
+          const p = Math.min(1, (now - start) / dur);
+          const curT = p * cfg.makespan;
+          sweep.setAttribute('x1', X(curT));
+          sweep.setAttribute('x2', X(curT));
+          barNodes.forEach(({ g, t0 }) => { if (curT >= t0) g.style.opacity = '1'; });
+          if (p < 1) {
+            rafId = requestAnimationFrame(step);
+          } else {
+            rafId = null;
+            sweep.remove();
+            msG.style.opacity = '1';
+            scheduleNext();
+          }
+        };
+        rafId = requestAnimationFrame(step);
+      } else {
+        scheduleNext();
+      }
+    }
+
+    function scheduleNext() {
+      if (holdTimer) clearTimeout(holdTimer);
+      if (!autoCycle || hovered || !visible || SHOT) return;
+      holdTimer = setTimeout(() => {
+        if (!autoCycle || hovered || !visible) return;
+        renderTier((modeIdx + 1) % TIER_MODES.length, true);
+      }, 2500);
+    }
+
+    tabs.forEach((b) => b.addEventListener('click', () => {
+      autoCycle = false;
+      syncAutoBtn();
+      renderTier(+b.dataset.tier, true);
+    }));
+
+    if (autoBtn) {
+      autoBtn.addEventListener('click', () => {
+        autoCycle = !autoCycle;
+        syncAutoBtn();
+        if (autoCycle) renderTier((modeIdx + 1) % TIER_MODES.length, true);
+        else if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      });
+    }
+
+    function openTier() {
+      card.hidden = false;
+      visible = true;
+      hovered = false;
+      autoCycle = !SHOT;
+      syncAutoBtn();
+      renderTier(0, !SHOT);
+      requestAnimationFrame(() => {
+        const r = card.getBoundingClientRect();
+        if (r.bottom > window.innerHeight - 20 || r.top < 76) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+    }
+
+    function closeTier() {
+      stopTimers();
+      visible = false;
+      card.hidden = true;
+    }
+
+    if (closeBtn) closeBtn.addEventListener('click', closeTier);
+
+    card.addEventListener('mouseenter', () => {
+      hovered = true;
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    });
+    card.addEventListener('mouseleave', () => {
+      hovered = false;
+      if (!card.hidden && autoCycle && !rafId) scheduleNext();
+    });
+
+    card.hidden = !openByParam;
+    syncAutoBtn();
+    if (openByParam) renderTier(2, false);
+
+    if (!SHOT) {
+      const tierIO = new IntersectionObserver((es) => {
+        if (card.hidden) { visible = false; stopTimers(); return; }
+        visible = es[0].isIntersecting;
+        if (visible && autoCycle && !rafId && !holdTimer) scheduleNext();
+        else if (!visible) stopTimers();
+      }, { threshold: 0.2 });
+      tierIO.observe(card);
+    }
+
+    return {
+      isOpen: () => !card.hidden,
+      open: openTier,
+      close: closeTier,
+      toggle: () => (card.hidden ? openTier() : closeTier()),
+    };
+  })();
+
+  // ------------------------------------------------------------ inline technical term popovers
+  (function initTermPopovers() {
+    const TERMS = {
+      tiers: {
+        title: 'L1 / L2 / L3 KV Cache Hierarchy',
+        tag: 'Memory tiers',
+        body: 'Multi-tier memory hierarchy extending LLM context capacity beyond GPU memory: L1 is on-GPU HBM, L2 is host CPU DRAM, and L3 is cluster-wide remote DRAM or NVMe SSDs.',
+        ex: '<b>L1 (HBM):</b> ~TB/s, scarce<br><b>L2 (DRAM):</b> ~tens of GB/s<br><b>L3 (Cluster DRAM/SSD):</b> largest pool over RDMA',
+      },
+      localglobal: {
+        title: 'Local–Global Cache Abstraction',
+        tag: 'Cache architecture',
+        body: 'Replacing separate physical tier managers with logical metadata labels on slots inside one shared memory pool: local-private slots serve fast host hits, while global-shared slots expose cluster-wide capacity.',
+        ex: '<b>Siloed tiers:</b> separate L2 &amp; L3 pools, duplicate copies<br><b>Unified pool:</b> one slot space, boundary moves by relabeling',
+        hasDemo: true,
+      },
+      ttft: {
+        title: 'TTFT (Time to First Token)',
+        tag: 'Prefill metric',
+        body: 'Latency from when a request arrives until its first output token is emitted — governed by queueing plus prompt prefill computation or cached KV retrieval.',
+        ex: '<b>Cache hit:</b> load cached KV &rarr; sub-second TTFT<br><b>Cache miss:</b> recompute full prompt &rarr; multi-second stall',
+      },
+      kvcache: {
+        title: 'KV Cache & Offloading',
+        tag: 'LLM serving',
+        body: 'Attention Key and Value tensors saved from processed tokens so multi-turn chats and agents can reuse prior context instead of recomputing O(L²) prefill on every turn.',
+        ex: 'Offloading moves cold KV out of HBM so long prefixes survive across idle gaps',
+      },
+      routing: {
+        title: 'Cache-Aware Request Routing',
+        tag: 'Request scheduling',
+        body: 'Steering incoming requests toward the replica whose private L2 DRAM already caches matching prefix blocks, trading cluster load balance for higher local hit rates.',
+        ex: 'Hot shared prefixes concentrate traffic on a few replicas &rArr; queueing delay',
+      },
+      memfd: {
+        title: 'Linux memfd Shared Memory',
+        tag: 'OS mechanism',
+        body: 'An anonymous in-kernel shared-memory file descriptor mapped into every co-located inference worker process, letting local GPUs share one host DRAM pool without IPC copies.',
+        ex: 'All co-located GPU workers address the exact same physical cache slots',
+      },
+      pciedma: {
+        title: 'Page-Locked Memory & Zero-Copy PCIe DMA',
+        tag: 'Host–GPU path',
+        body: 'Pinning host DRAM pages prevents OS paging so the GPU DMA engine transfers KV blocks directly between HBM and shared cache slots without CPU staging buffers.',
+        ex: '<b>Pageable DRAM:</b> CPU bounce copy &rarr; DMA<br><b>Page-locked DRAM:</b> direct GPU &harr; cache slot DMA',
+      },
+      rdma: {
+        title: 'One-Sided RDMA WRITE',
+        tag: 'Cluster network',
+        body: 'Remote Direct Memory Access transfer where the remote owner’s NIC writes KV bytes directly into pre-registered memory on the requester, bypassing remote CPU threads and 3-way master handshakes.',
+        ex: '<b>3-way PUT/GET:</b> Client &harr; Master &harr; Storage<br><b>1-sided push:</b> route once &rarr; owner NIC writes directly',
+      },
+      tpot: {
+        title: 'TPOT (Time Per Output Token)',
+        tag: 'Decode metric',
+        body: 'Mean time required to generate each output token after the first token, capturing steady-state decoding throughput and any interference from background KV transfers.',
+        ex: 'Lower TPOT = faster streaming (e.g., 22.7 ms/tok &asymp; 44 tok/s)',
+      },
+      tbt: {
+        title: 'TBT (Time Between Tokens) SLO',
+        tag: 'Service objective',
+        body: 'Latency target bounding pauses between consecutive streamed tokens (e.g., 50 ms for 8B, 100 ms for 70B) so generation stays smooth even while prefill KV loads run concurrently.',
+        ex: '95.5–99.7% TBT attainment = stutter-free token streaming under load',
+      },
+    };
+
+    const triggers = $$('.term[data-term]');
+    if (!triggers.length) return;
+
+    const pop = document.createElement('div');
+    pop.id = 'termPopover';
+    pop.className = 'term-pop';
+    pop.setAttribute('role', 'tooltip');
+    pop.hidden = true;
+    document.body.appendChild(pop);
+
+    let activeEl = null;
+    let pinned = false;
+    let hideTimer = null;
+
+    function clearHide() {
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    }
+
+    function positionPop(target) {
+      const r = target.getBoundingClientRect();
+      const pw = pop.offsetWidth;
+      const ph = pop.offsetHeight;
+      let left = r.left + r.width / 2 - pw / 2;
+      left = Math.max(12, Math.min(window.innerWidth - pw - 12, left));
+      let top = r.top - ph - 10;
+      if (top < 78) top = r.bottom + 10;
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(top)}px`;
+    }
+
+    function openPop(target, pin = false) {
+      const info = TERMS[target.dataset.term];
+      if (!info) return;
+      clearHide();
+      if (activeEl && activeEl !== target) activeEl.classList.remove('term-open');
+      activeEl = target;
+      pinned = pin;
+      target.classList.add('term-open');
+      target.setAttribute('aria-describedby', 'termPopover');
+
+      const actionHtml = info.hasDemo && tierCtrl
+        ? `<div class="term-pop-actions"><button type="button" class="term-pop-btn" data-tier-toggle="1">${
+            tierCtrl.isOpen() ? 'Hide animated demo ×' : '▸ Animated demo · Siloed vs. Unified Tiers'
+          }</button></div>`
+        : '';
+
+      pop.innerHTML =
+        `<div class="term-pop-head"><span class="term-pop-title">${info.title}</span><span class="term-pop-tag">${info.tag}</span></div>` +
+        `<p class="term-pop-body">${info.body}</p>` +
+        `<p class="term-pop-ex">${info.ex}</p>` +
+        actionHtml;
+
+      pop.hidden = false;
+      pop.classList.remove('show');
+      positionPop(target);
+      requestAnimationFrame(() => pop.classList.add('show'));
+    }
+
+    function closePop(immediate = false) {
+      clearHide();
+      const doClose = () => {
+        if (activeEl) {
+          activeEl.classList.remove('term-open');
+          activeEl.removeAttribute('aria-describedby');
+          activeEl = null;
+        }
+        pinned = false;
+        pop.classList.remove('show');
+        pop.hidden = true;
+      };
+      if (immediate) doClose();
+      else hideTimer = setTimeout(doClose, 220);
+    }
+
+    triggers.forEach((t) => {
+      t.addEventListener('mouseenter', () => {
+        if (!pinned || activeEl === t) openPop(t, pinned && activeEl === t);
+      });
+      t.addEventListener('mouseleave', () => {
+        if (!pinned) closePop(false);
+      });
+      t.addEventListener('focus', () => openPop(t, false));
+      t.addEventListener('blur', () => {
+        if (!pinned) closePop(false);
+      });
+      t.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (pinned && activeEl === t) closePop(true);
+        else openPop(t, true);
+      });
+      t.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (pinned && activeEl === t) closePop(true);
+          else openPop(t, true);
+        }
+      });
+    });
+
+    pop.addEventListener('mouseenter', clearHide);
+    pop.addEventListener('mouseleave', () => { if (!pinned) closePop(false); });
+    pop.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const btn = e.target.closest('[data-tier-toggle]');
+      if (btn && tierCtrl) {
+        closePop(true);
+        tierCtrl.toggle();
+      }
+    });
+
+    document.addEventListener('click', () => { if (activeEl) closePop(true); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && activeEl) closePop(true); });
+    window.addEventListener('scroll', () => { if (activeEl) closePop(true); }, { passive: true });
+    window.addEventListener('resize', () => { if (activeEl) positionPop(activeEl); });
+  })();
+
   // ------------------------------------------------------------ bibtex copy
   $('#copyBib').addEventListener('click', async (e) => {
     try { await navigator.clipboard.writeText($('#bibText').textContent); e.target.textContent = 'Copied'; }

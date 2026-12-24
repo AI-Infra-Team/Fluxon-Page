@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body>
   <!-- ============================== header -->
@@ -47,7 +47,7 @@
         <video id="heroVideo" src="media/fluxon-overview.mp4?v=3" poster="media/overview-poster.jpg?v=3" controls playsinline preload="metadata"></video>
       </figure>
       <div class="hero-foot reveal">
-        <p class="lede">Fluxon merges host memory and distributed storage into one local–global KV cache behind the inference engine, so long, repetitive contexts are stored once and reused everywhere.</p>
+        <p class="lede">Fluxon merges <span class="term" tabindex="0" role="button" data-term="tiers">host memory (L2) and distributed storage (L3)</span> into one unified local–global KV cache, so long, repetitive contexts are stored once and reused everywhere.</p>
         <div class="btn-row">
           <a class="pill dark lg" href="#research">Read the paper <span class="pill-ico">&rarr;</span></a>
           <a class="pill light lg" href="https://github.com/Tele-AI/Fluxon" target="_blank" rel="noopener">View code <span class="pill-ico">&#x2197;</span></a>
@@ -58,7 +58,7 @@
     <section class="wrap stats">
       <div class="stat reveal">
         <div class="stat-num">1.81<span>&times;</span></div>
-        <p class="stat-label">lower average time to first token</p>
+        <p class="stat-label">lower average <span class="term" tabindex="0" role="button" data-term="ttft">time to first token</span></p>
         <p class="stat-src mono">1.09 s &rarr; 0.61 s &middot; LLaMA-1.3-8B &middot; ShareGPT</p>
       </div>
       <div class="stat reveal">
@@ -78,7 +78,7 @@
     <section id="problem" class="section wrap" data-section="problem">
       <h2 class="h2 reveal">Hierarchical KV caches grow capacity — <em>but waste it</em> in silos.</h2>
       <div class="two-col reveal">
-        <p class="lead">Long-horizon workloads — agents, multi-turn chat, long documents — carry long, repetitive contexts. Offloading KV from GPU HBM to host DRAM (L2) and distributed SSD storage (L3) lets more of it be reused.</p>
+        <p class="lead">Long-horizon workloads — agents, multi-turn chat, long documents — carry long, repetitive contexts. Offloading <span class="term" tabindex="0" role="button" data-term="kvcache">KV</span> from GPU HBM to host DRAM (L2) and distributed SSD storage (L3) lets more of it be reused.</p>
         <p class="muted">But each tier is typically run by an independent subsystem with its own cache and lifecycle state (e.g. SGLang HiCache for L2, Mooncake for L3). Without end-to-end coordination, the same KV is stored and moved over and over.</p>
       </div>
 
@@ -96,7 +96,7 @@
             </svg>
           </div>
           <h3>Fragmented cache routing</h3>
-          <p>L2 state is private to each instance. A request can miss a prefix that already sits in another node’s memory; cache-aware routing helps but creates load imbalance.</p>
+          <p>L2 state is private to each instance. A request can miss a prefix that already sits in another node’s memory; <span class="term" tabindex="0" role="button" data-term="routing">cache-aware routing</span> helps but creates load imbalance.</p>
         </article>
         <article class="card reveal">
           <div class="card-art">
@@ -143,8 +143,40 @@
     <section id="design" class="section wrap" data-section="design">
       <h2 class="h2 reveal">One cache from <em>host memory</em> to the whole <em>cluster</em>.</h2>
       <div class="two-col reveal">
-        <p class="lead">Fluxon recasts KV management from isolated physical tiers into a logical abstraction: a low-latency <em>local-private</em> region and a high-capacity <em>global-shared</em> region.</p>
+        <p class="lead">Fluxon recasts KV management from isolated physical tiers into a <span class="term" tabindex="0" role="button" data-term="localglobal">local–global abstraction</span>: a low-latency <em>local-private</em> region and a high-capacity <em>global-shared</em> region.</p>
         <p class="muted">“Local” and “global” are metadata labels on slots inside one shared-memory segment — not separate memory areas. Each block lives once; any node can find it; and moving the boundary means relabeling, not copying.</p>
+      </div>
+
+      <div class="dp-card" id="tierExplainer" hidden>
+        <div class="dp-top">
+          <div>
+            <p class="mono-label accent-text">Concept &middot; Cache Hierarchy &rarr; Unified Pool</p>
+            <h3 class="dp-title" id="tierTitle">Unified local–global pool — stored once, elastic boundary</h3>
+            <p class="dp-sub" id="tierSub">One shared slot pool across host and cluster memory: local hits use zero-copy PCIe DMA, remote owners push in one RDMA hop, and the boundary moves by relabeling.</p>
+          </div>
+          <div class="dp-controls">
+            <div class="dp-tabs" role="tablist" aria-label="KV caching modes">
+              <button type="button" class="dp-tab" data-tier="0">1 &middot; GPU-only</button>
+              <button type="button" class="dp-tab" data-tier="1">2 &middot; Siloed L2+L3</button>
+              <button type="button" class="dp-tab active" data-tier="2">3 &middot; Unified pool</button>
+            </div>
+            <button type="button" class="btn-sm dp-auto" id="tierAutoBtn" aria-pressed="true">Auto</button>
+            <button type="button" class="btn-sm dp-close" id="tierCloseBtn" aria-label="Hide animated demo">Hide &times;</button>
+          </div>
+        </div>
+        <div class="dp-stage">
+          <svg id="tierSvg" viewBox="0 0 920 194" role="img" aria-label="Visual comparison of GPU-only, siloed L2+L3, and unified local-global KV caching"></svg>
+        </div>
+        <div class="dp-foot">
+          <div class="dp-legend">
+            <span><i class="sw sw-t-hit"></i>Local / DMA</span>
+            <span><i class="sw sw-t-rdma"></i>Remote pull</span>
+            <span><i class="sw sw-t-miss"></i>Recompute / RPC</span>
+            <span class="leg-sep"></span>
+            <span class="mono small muted">Left: memory layout &middot; Right: next-turn TTFT</span>
+          </div>
+          <span class="dp-badge mono" id="tierBadge">1 unique copy &middot; 0-copy DMA / 1-hop RDMA</span>
+        </div>
       </div>
 
       <div class="demo-card reveal" id="poolDemo">
@@ -200,11 +232,11 @@
         <div class="accordion" id="mechAcc">
           <button class="acc-item open" data-idx="0">
             <span class="acc-title">Local–global abstraction</span><span class="acc-pm">−</span>
-            <span class="acc-body">A shared-memory segment (Linux memfd) is mapped into every co-located inference process and registered as page-locked memory, so GPUs read and write cached KV directly over PCIe DMA — no staging copies. Capacity is labeled local-private (L2-like) or global-shared (L3-like).</span>
+            <span class="acc-body">A shared-memory segment (<span class="term" tabindex="0" role="button" data-term="memfd">Linux memfd</span>) is mapped into every co-located inference process and registered as <span class="term" tabindex="0" role="button" data-term="pciedma">page-locked memory</span>, so GPUs read and write cached KV directly over PCIe DMA — no staging copies. Capacity is labeled local-private (L2-like) or global-shared (L3-like).</span>
           </button>
           <button class="acc-item" data-idx="1">
             <span class="acc-title">Decentralized cache management</span><span class="acc-pm">+</span>
-            <span class="acc-body">A local owner per node allocates, evicts and transfers its own blocks; a lightweight global coordinator only routes. On a local miss, the owner of the remote block pushes it with a one-sided RDMA WRITE — one coordinator interaction instead of a 3-way PUT/GET protocol.</span>
+            <span class="acc-body">A local owner per node allocates, evicts and transfers its own blocks; a lightweight global coordinator only routes. On a local miss, the owner of the remote block pushes it with a <span class="term" tabindex="0" role="button" data-term="rdma">one-sided RDMA WRITE</span> — one coordinator interaction instead of a 3-way PUT/GET protocol.</span>
           </button>
           <button class="acc-item" data-idx="2">
             <span class="acc-title">Elastic memory</span><span class="acc-pm">+</span>
@@ -314,7 +346,7 @@
           <div class="ev-head-top">
             <div>
               <h3>Does the whole system help?</h3>
-              <p class="ev-answer">Lowest prefill and decode latency across production traces, 8B–70B models, and 8–32 GPU clusters.</p>
+              <p class="ev-answer">Lowest prefill and <span class="term" tabindex="0" role="button" data-term="tpot">decode latency</span> across production traces, 8B–70B models, and 8–32 GPU clusters.</p>
             </div>
             <div class="mini-tabs" id="traceModelTabs" aria-label="Production trace model size">
               <button class="m-tab active" data-tmodel="8b" type="button">Qwen3-VL-8B</button>
@@ -492,7 +524,7 @@
               <p class="box-note">Multi-step agent loops amplify tier boundary costs: glued 3-layer stacks (InfiniStore) incur 2.25&times; higher prefill latency than Fluxon’s single shared-memory pool.</p>
             </div>
             <div class="attr-callout">
-              <p>Letting centralized Mooncake manage L2 directly <em>inflates</em> latency by <strong class="accent-text">+20%</strong> via 3-way PUT/GET round trips, while keeping L2 and L3 separate copies up to <strong class="accent-text">670 GiB</strong> across host DRAM and pushes P95 TTFT from <strong class="accent-text">1.50 s to 4.68 s</strong>. Fluxon’s node-local owner keeps hits on zero-copy PCIe DMA and sustains <strong class="accent-text">95.5–99.7%</strong> TBT decode SLO attainment.</p>
+              <p>Letting centralized Mooncake manage L2 directly <em>inflates</em> latency by <strong class="accent-text">+20%</strong> via 3-way PUT/GET round trips, while keeping L2 and L3 separate copies up to <strong class="accent-text">670 GiB</strong> across host DRAM and pushes P95 TTFT from <strong class="accent-text">1.50 s to 4.68 s</strong>. Fluxon’s node-local owner keeps hits on zero-copy PCIe DMA and sustains <strong class="accent-text">95.5–99.7%</strong> <span class="term" tabindex="0" role="button" data-term="tbt">TBT decode SLO</span> attainment.</p>
             </div>
           </div>
         </div>
@@ -555,6 +587,6 @@
     </div>
   </footer>
 
-  <script src="main.js?v=8"></script>
+  <script src="main.js?v=14"></script>
 </body>
 </html>

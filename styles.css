@@ -231,8 +231,9 @@ em { font-style: normal; color: var(--accent); }
 .mech-svg .lbl { font: 600 15px var(--sans); fill: #e6e7ea; }
 .mech-svg .accent-fill { fill: var(--accent); }
 .mech-svg .c { font: 500 14px var(--sans); fill: #e6e7ea; text-anchor: middle; }
+.mech-svg .global-track { fill: #2b2518; stroke: #6e5b33; stroke-width: 1.2; }
 .mech-svg .c-left { font: 600 14px var(--sans); fill: #fff; }
-.mech-svg .c-right { font: 600 14px var(--sans); fill: #2b2310; text-anchor: end; }
+.mech-svg .c-right { font: 600 14px var(--sans); fill: #f5d98e; text-anchor: end; }
 .mech-svg .mini { font: 13px var(--mono); fill: #9aa0ad; }
 .mech-svg .blue-fill { fill: #8fb0ff; }
 .mech-svg .mono-svg { font: 18px var(--mono); fill: #f3c09f; }

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
 <body>
   <!-- ============================== header -->
@@ -249,11 +249,11 @@
               <rect x="20" y="20" width="520" height="70" rx="10" class="box" />
               <text x="40" y="48" class="lbl">Inference instances (SGLang)</text>
               <g class="gpus"><rect x="40" y="58" width="100" height="20" rx="4" /><rect x="152" y="58" width="100" height="20" rx="4" /><rect x="264" y="58" width="100" height="20" rx="4" /><rect x="376" y="58" width="100" height="20" rx="4" /></g>
-              <path d="M140 92 v40 M310 92 v40" class="flow" /><text x="152" y="118" class="mini">KV offload / load · PCIe DMA</text>
+              <path d="M90 92 v40 M426 92 v40" class="flow" /><text x="258" y="118" text-anchor="middle" class="mini">KV offload / load · PCIe DMA</text>
               <rect x="20" y="136" width="520" height="92" rx="10" class="box accent" />
               <text x="40" y="162" class="lbl">Unified shared memory space · one copy per block</text>
               <g id="lgCells"></g>
-              <path d="M280 230 v34" class="flow blue" /><text x="292" y="252" class="mini">RDMA</text>
+              <path d="M280 230 v34" class="flow blue" /><text x="294" y="252" class="mini">RDMA</text>
               <rect x="20" y="268" width="520" height="72" rx="10" class="box" />
               <text x="40" y="294" class="lbl">CPU-only nodes · global-shared capacity</text>
               <g id="lgCells2"></g>
@@ -261,35 +261,35 @@
           </div>
           <div class="preview-pane" data-pane="1">
             <svg viewBox="0 0 560 360" class="mech-svg" aria-label="KV load flow">
-              <text x="30" y="40" class="lbl">Centralized (existing): 3-way</text>
-              <rect x="30" y="56" width="110" height="44" rx="8" class="box" /><text x="85" y="83" class="c">Client</text>
-              <rect x="225" y="56" width="110" height="44" rx="8" class="box" /><text x="280" y="83" class="c">Master</text>
-              <rect x="420" y="56" width="110" height="44" rx="8" class="box" /><text x="475" y="83" class="c">Storage</text>
-              <path d="M140 70 H225" class="flow gray" /><path d="M225 86 H140" class="flow gray" /><path d="M140 96 C 260 140, 360 140, 420 96" class="flow gray" />
-              <text x="150" y="132" class="mini">❶ start · ❷ transfer · ❸ end</text>
+              <text x="30" y="34" class="lbl">Centralized (existing): 3-way</text>
+              <rect x="30" y="50" width="110" height="42" rx="8" class="box" /><text x="85" y="76" class="c">Client</text>
+              <rect x="225" y="50" width="110" height="42" rx="8" class="box" /><text x="280" y="76" class="c">Master</text>
+              <rect x="420" y="50" width="110" height="42" rx="8" class="box" /><text x="475" y="76" class="c">Storage</text>
+              <path d="M140 64 H225" class="flow gray" /><path d="M225 78 H140" class="flow gray" /><path d="M140 86 C 230 122, 330 122, 420 86" class="flow gray" />
+              <text x="280" y="145" text-anchor="middle" class="mini">❶ start · ❷ transfer · ❸ end</text>
               <line x1="30" y1="170" x2="530" y2="170" class="sep" />
-              <text x="30" y="204" class="lbl accent-fill">Fluxon: route once, owner pushes</text>
-              <rect x="30" y="222" width="130" height="48" rx="8" class="box accent" /><text x="95" y="251" class="c">Local owner A</text>
-              <rect x="215" y="222" width="130" height="48" rx="8" class="box" /><text x="280" y="251" class="c">gCord (route)</text>
-              <rect x="400" y="222" width="130" height="48" rx="8" class="box accent" /><text x="465" y="251" class="c">Owner B</text>
-              <path d="M160 238 H215" class="flow" /><text x="164" y="232" class="mini">❶ miss</text>
-              <path d="M345 238 H400" class="flow" /><text x="350" y="232" class="mini">❷ GET</text>
-              <path d="M465 270 C 465 330, 95 330, 95 272" class="flow blue anim" /><text x="196" y="342" class="mini blue-fill">❸ one-sided RDMA WRITE into A’s registered slots</text>
+              <text x="30" y="202" class="lbl accent-fill">Fluxon: route once, owner pushes</text>
+              <rect x="30" y="218" width="130" height="46" rx="8" class="box accent" /><text x="95" y="246" class="c">Local owner A</text>
+              <rect x="215" y="218" width="130" height="46" rx="8" class="box" /><text x="280" y="246" class="c">gCord (route)</text>
+              <rect x="400" y="218" width="130" height="46" rx="8" class="box accent" /><text x="465" y="246" class="c">Owner B</text>
+              <path d="M160 236 H215" class="flow" /><text x="187.5" y="228" text-anchor="middle" class="mini">❶ miss</text>
+              <path d="M345 236 H400" class="flow" /><text x="372.5" y="228" text-anchor="middle" class="mini">❷ GET</text>
+              <path d="M465 266 C 465 320, 95 320, 95 266" class="flow blue anim" /><text x="280" y="340" text-anchor="middle" class="mini blue-fill">❸ one-sided RDMA WRITE into A’s registered slots</text>
             </svg>
           </div>
           <div class="preview-pane" data-pane="2">
             <svg viewBox="0 0 560 360" class="mech-svg" aria-label="Elastic memory">
               <text x="30" y="44" class="lbl">Memory inflation / deflation</text>
-              <rect x="30" y="70" width="500" height="56" rx="10" class="box" />
+              <rect x="30" y="70" width="500" height="56" rx="10" class="global-track" />
               <rect x="30" y="70" width="250" height="56" rx="10" class="local-fill" id="elasticBar" />
               <line x1="280" y1="58" x2="280" y2="138" class="boundary" id="elasticLine" />
               <text x="44" y="104" class="c-left">local-private</text><text x="516" y="104" class="c-right">global-shared</text>
               <text x="30" y="178" class="lbl">Smoothed pressure tracking</text>
               <text x="30" y="206" class="mini">watches local memory pressure &amp; global free headroom</text>
               <text x="30" y="246" class="lbl">Trigger</text>
-              <text x="30" y="274" class="mini">local hot, global free → shift boundary right · opposite → shift left</text>
+              <text x="30" y="274" class="mini">local hot, global free → shrink local · opposite → grow local</text>
               <text x="30" y="300" class="mini">both congested → hold, rely on reclamation / backpressure</text>
-              <text x="30" y="334" class="mini">bounded batches: ≤ 64 MiB or 64 blocks · ≤ 4 batches/s · 90% watermark</text>
+              <text x="30" y="334" class="mini">bounded batches: ≤ 64 MiB (64 blocks) · ≤ 4/s · 90% cap</text>
             </svg>
           </div>
         </div>

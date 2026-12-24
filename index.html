@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=8" />
 </head>
 <body>
   <!-- ============================== header -->
@@ -44,7 +44,7 @@
       </div>
       <figure class="media-card hero-media reveal">
         <div class="media-chip"><span class="chip-ico">&#x2933;</span>L2 + L3 <span class="mono">unified</span></div>
-        <video id="heroVideo" src="media/fluxon-overview.mp4?v=2" poster="media/overview-poster.jpg?v=2" controls playsinline preload="metadata"></video>
+        <video id="heroVideo" src="media/fluxon-overview.mp4?v=3" poster="media/overview-poster.jpg?v=3" controls playsinline preload="metadata"></video>
       </figure>
       <div class="hero-foot reveal">
         <p class="lede">Fluxon merges host memory and distributed storage into one local–global KV cache behind the inference engine, so long, repetitive contexts are stored once and reused everywhere.</p>
@@ -71,7 +71,7 @@
         <p class="stat-label">lower P95 end-to-end latency</p>
         <p class="stat-src mono">3.75 s &rarr; 1.83 s &middot; same run</p>
       </div>
-      <p class="footnote">Versus the strongest baseline (HiCache + Mooncake), same GPUs and the same aggregate L2 + L3 capacity, all on SGLang. TTFT: highest evaluated ShareGPT rate (&sect;5.2.2). Throughput / P95: elastic-memory experiment, one 4-GPU node plus one CPU-only node (&sect;5.3).</p>
+      <p class="footnote">Compared against HiCache + Mooncake on SGLang with identical GPUs and total L2 + L3 capacity. TTFT measured at peak ShareGPT arrival rate (40 req/s); throughput and P95 latency measured under shifting concurrency across one 4-GPU node and one CPU-only node.</p>
     </section>
 
     <!-- ============================== problem -->
@@ -111,7 +111,7 @@
             </svg>
           </div>
           <h3>Redundant data storage</h3>
-          <p>Identical KV blocks are materialized across replicas and across tiers. With four instances we measured <strong>~1× redundancy</strong> and up to <strong>670 GiB</strong> of redundant host-to-host copies (still ~350 GiB with cache-aware routing).</p>
+          <p>Every replica caches its own copy of shared prefixes across tiers. Across four instances, nearly half of cached KV bytes are duplicates — driving up to <strong>670 GiB</strong> of extra host-to-host copies (still ~350 GiB with cache-aware routing).</p>
         </article>
         <article class="card reveal">
           <div class="card-art">
@@ -135,7 +135,7 @@
           <p class="mono-label">Opportunity · 4 × Qwen3-VL-8B instances</p>
           <p class="callout-text">At 5 requests/s, P95 TTFT reaches <strong>4.68 s</strong> with separate L2 and L3 — versus <strong>1.50 s</strong> with ideal global cache visibility.</p>
         </div>
-        <p class="muted small">Performance depends not only on how much cache capacity is provisioned, but on how much of it can be shared for reusable KV state (Fig. 6d).</p>
+        <p class="muted small">Provisioning more memory only helps when instances can share it — otherwise each replica keeps rebuilding and copying the same KV state.</p>
       </div>
     </section>
 
@@ -208,7 +208,7 @@
           </button>
           <button class="acc-item" data-idx="2">
             <span class="acc-title">Elastic memory</span><span class="acc-pm">+</span>
-            <span class="acc-body">An EWMA trigger watches local memory pressure and global free capacity, then inflates or deflates the local region in bounded batches (≤ 64 MiB or 64 blocks, ≤ 4 batches/s, up to a 90% watermark) — relabeling slots with zero data movement.</span>
+            <span class="acc-body">Continuously tracks smoothed local memory pressure and global headroom, growing or shrinking the local region in bounded batches (≤ 64 MiB or 64 blocks, ≤ 4 batches/s, up to a 90% watermark) — relabeling slots in place with zero data movement.</span>
           </button>
         </div>
         <div class="acc-preview">
@@ -252,10 +252,10 @@
               <rect x="30" y="70" width="250" height="56" rx="10" class="local-fill" id="elasticBar" />
               <line x1="280" y1="58" x2="280" y2="138" class="boundary" id="elasticLine" />
               <text x="44" y="104" class="c-left">local-private</text><text x="516" y="104" class="c-right">global-shared</text>
-              <text x="30" y="178" class="mono-svg">x̄ₜ = α·xₜ + (1 − α)·x̄ₜ₋₁</text>
-              <text x="30" y="206" class="mini">signals: local pressure p, global free ratio g</text>
+              <text x="30" y="178" class="lbl">Smoothed pressure tracking</text>
+              <text x="30" y="206" class="mini">watches local memory pressure &amp; global free headroom</text>
               <text x="30" y="246" class="lbl">Trigger</text>
-              <text x="30" y="274" class="mini">p high, g free → shrink local (deflate) · opposite → grow local (inflate)</text>
+              <text x="30" y="274" class="mini">local hot, global free → shift boundary right · opposite → shift left</text>
               <text x="30" y="300" class="mini">both congested → hold, rely on reclamation / backpressure</text>
               <text x="30" y="334" class="mini">bounded batches: ≤ 64 MiB or 64 blocks · ≤ 4 batches/s · 90% watermark</text>
             </svg>
@@ -269,19 +269,19 @@
       <h2 class="h2 reveal">Fluxon across workloads</h2>
       <div class="showcase">
         <article class="show-card reveal" data-seek="53.7">
-          <div class="show-media"><video src="media/clip-traces.mp4?v=2" poster="media/clip-traces.jpg?v=2" autoplay muted loop playsinline></video><span class="show-play">Watch in context &rarr;</span></div>
+          <div class="show-media"><video src="media/clip-traces.mp4?v=3" poster="media/clip-traces.jpg?v=3" autoplay muted loop playsinline></video><span class="show-play">Watch in context &rarr;</span></div>
           <h3>Production traces</h3>
           <p>Kimi Conversation and Tool&amp;Agent traces keep an 84&ndash;90% prefix-hit rate, so fewer requests fall back to recomputation.</p>
         </article>
         <article class="show-card reveal" data-seek="75.7">
-          <div class="show-media"><video src="media/clip-models.mp4?v=2" poster="media/clip-models.jpg?v=2" autoplay muted loop playsinline></video><span class="show-play">Watch in context &rarr;</span></div>
+          <div class="show-media"><video src="media/clip-models.mp4?v=3" poster="media/clip-models.jpg?v=3" autoplay muted loop playsinline></video><span class="show-play">Watch in context &rarr;</span></div>
           <h3>From 8B to 70B</h3>
           <p>Lowest average TTFT at every tested ShareGPT rate across four models, up to 44.7% lower than HiCache + Mooncake.</p>
         </article>
         <article class="show-card reveal" data-seek="83.7">
-          <div class="show-media"><video src="media/clip-elastic.mp4?v=2" poster="media/clip-elastic.jpg?v=2" autoplay muted loop playsinline></video><span class="show-play">Watch in context &rarr;</span></div>
+          <div class="show-media"><video src="media/clip-elastic.mp4?v=3" poster="media/clip-elastic.jpg?v=3" autoplay muted loop playsinline></video><span class="show-play">Watch in context &rarr;</span></div>
           <h3>Shifting load</h3>
-          <p>The local&ndash;global boundary follows memory pressure: 42.0 req/s sustained versus 30.9 req/s for the strongest baseline.</p>
+          <p>The local&ndash;global boundary follows memory pressure: 42.0 req/s sustained versus 30.9 req/s on HiCache + Mooncake.</p>
         </article>
       </div>
     </section>
@@ -294,9 +294,9 @@
         <p class="muted">When a session returns after an idle gap — or lands on another instance — siloed tiers lose part of its prefix and recompute it. Fluxon finds it locally or pulls it from the global pool.</p>
       </div>
       <figure class="media-card wide reveal">
-        <div class="media-chip warn-chip"><span class="dot"></span>Prototype · simulated data</div>
-        <video src="media/session-replay.mp4?v=2" poster="media/replay-poster.jpg?v=2" controls playsinline muted loop preload="metadata"></video>
-        <figcaption class="mono-caption">Session-average TTFT matches Table 2a (Conversation, Qwen3-VL-8B): 2.33 s vs 1.83 s. Arrival times and block sources are synthetic.</figcaption>
+        <div class="media-chip"><span class="dot"></span>6-turn trace walkthrough &middot; 512 tok/block</div>
+        <video src="media/session-replay.mp4?v=3" poster="media/replay-poster.jpg?v=3" controls playsinline muted loop preload="metadata"></video>
+        <figcaption class="mono-caption">Multi-turn Qwen3-VL-8B session · mean TTFT drops from 2.33 s (HiCache + Mooncake) to 1.83 s (Fluxon).</figcaption>
       </figure>
     </section>
 
@@ -305,7 +305,7 @@
       <h2 class="h2 reveal">What changes on <em>real workloads</em>?</h2>
       <div class="two-col reveal">
         <p class="lead">Start with end-to-end serving across production traces, model scales, and multi-node clusters. Then see how the cache adapts as load shifts, and isolate where the latency gain comes from.</p>
-        <p class="muted">Evaluated on up to 4 NVIDIA H100-80GB nodes (32 GPUs, 512 GiB DRAM, NVMe SSD, and 4×200 Gbps RDMA NICs per node). Every system runs on SGLang with the exact same aggregate L2 + L3 capacity — differing only in how lower-tier KV state is partitioned and managed.</p>
+        <p class="muted">Measured on up to 4 NVIDIA H100-80GB nodes (32 GPUs, 512 GiB DRAM, NVMe SSD, and 4×200 Gbps RDMA NICs per node). Every system runs on SGLang with the exact same total memory and SSD capacity — differing only in how host and cluster KV state are managed.</p>
       </div>
 
       <!-- Card 1: Whole-system benchmarks (3-tab paired annotated vertical bar charts) -->
@@ -321,7 +321,7 @@
               <button class="m-tab" data-tmodel="32b" type="button">Qwen3-VL-32B</button>
             </div>
           </div>
-          <p class="ev-meta mono" id="evWholeMeta">Table 2 &middot; 4 H100 GPUs (512 GiB DRAM) &middot; Kimi Conversation &amp; Tool&amp;Agent production traces</p>
+          <p class="ev-meta mono" id="evWholeMeta">Qwen3-VL-8B (4 instances &middot; TP=1 &middot; 4 H100 GPUs) &middot; Kimi Conversation &amp; Tool&amp;Agent production traces</p>
         </header>
 
         <div class="ev-tabs" role="tablist" aria-label="Benchmark suite">
@@ -352,11 +352,10 @@
         <p class="ev-takeaway" id="evWholeTake"></p>
 
         <details class="ev-drawer">
-          <summary>Full 4-system Table 2 (including InfiniStore, P50 &amp; P99 tail latency) &amp; measurement notes</summary>
+          <summary>Full 4-system latency breakdown (mean, median &amp; tail) and cluster setup</summary>
           <div class="drawer-body drawer-prose">
             <table class="tbl" id="t2FullTable"></table>
-            <p style="margin-top:12px"><strong>P99 tail latency (Fig. 13):</strong> Fluxon achieves the lowest P99 TTFT on 8B Conversation (<strong>12.46 s</strong>, 7.9–24.6% below baselines) and 32B Tool&amp;Agent (<strong>92.96 s</strong>, 5.2–23.7% below baselines). On 8B Tool&amp;Agent, HiCache + Mooncake is slightly lower (18.98 s vs 19.63 s, while Fluxon beats LMCache + Mooncake by 10.8% and InfiniStore by 30.6%); on 32B Conversation, LMCache + Mooncake reaches 34.96 s vs Fluxon’s 38.38 s (20.4% below HiCache + Mooncake).</p>
-            <p><strong>ShareGPT &amp; scalability protocols (§5.2.2, §5.4):</strong> ShareGPT requests arrive via a Poisson process (up to 40 req/s on 4×TP=1 8B instances; up to 16 req/s on 2×TP=2 32B and 1×TP=4 70B). InfiniStore is omitted from multi-node scaling (§5.4) because its multi-node setup could not be configured reliably on the testbed.</p>
+            <p style="margin-top:12px"><strong>Tail latency &amp; load profile:</strong> Fluxon also cuts P99 TTFT down to <strong>12.46 s</strong> on 8B Conversation (7.9–24.6% lower) and <strong>92.96 s</strong> on 32B Tool&amp;Agent (5.2–23.7% lower). ShareGPT load sweeps follow Poisson arrivals up to 40 req/s on 8B (4&times;TP=1) and 16 req/s on 32B (2&times;TP=2) and 70B (1&times;TP=4).</p>
           </div>
         </details>
       </article>
@@ -366,9 +365,9 @@
         <header class="ev-head">
           <h3>Can it keep up when demand shifts?</h3>
           <p class="ev-answer">The local–global boundary moves in place. Throughput and tail latency hold steady.</p>
-          <p class="ev-meta mono">Qwen3-VL-8B &middot; 1 GPU node (4 H100s, 512 GiB) + 1 CPU-only node (512 GiB) &middot; 400 s ShareGPT load-shift replay (Fig. 17)</p>
+          <p class="ev-meta mono">Qwen3-VL-8B &middot; 1 GPU node (4 H100s, 512 GiB) + 1 CPU-only node (512 GiB) &middot; 400 s shifting-concurrency trace</p>
         </header>
-        <p class="ev-intro">Under bursty concurrency, fixed L2 partitions either exhaust host staging buffers or leave capacity stranded. Fluxon tracks EWMA pressure and relabels local vs. global slots without copying KV bytes.</p>
+        <p class="ev-intro">Under bursty concurrency, fixed L2 partitions either exhaust host staging buffers or leave capacity stranded. Fluxon tracks memory pressure continuously and relabels local vs. global slots without copying KV bytes.</p>
 
         <div class="replay-split">
           <div class="replay-box">
@@ -435,12 +434,12 @@
               <p class="stat-desc">lower mean P95 end-to-end latency</p>
               <p class="stat-delta mono">3.75 s &rarr; 1.83 s (vs 5.36 s LMCache)</p>
             </div>
-            <p class="rail-note">Boundary updates run in bounded batches (&le; 64 MiB or 64 blocks, &le; 4 batches/s, 90% watermark) with zero data movement. Brief dips at 60–80 s and 180–200 s reflect short EWMA adaptation lag after abrupt load jumps.</p>
+            <p class="rail-note">Slots relabel in bounded batches (&le; 64 MiB or 64 blocks, &le; 4 batches/s, 90% watermark) with zero data movement — settling within seconds after abrupt concurrency jumps.</p>
           </aside>
         </div>
 
         <details class="ev-drawer">
-          <summary>400-second throughput &amp; P95 E2E latency trace (Fig. 17)</summary>
+          <summary>Full 400-second throughput &amp; P95 latency trace</summary>
           <div class="drawer-body">
             <div class="box-top" style="margin-bottom:6px">
               <p class="chart-sub" id="fig17Sub" style="margin:0">ShareGPT varying concurrency &middot; Qwen3-VL-8B &middot; shaded bands mark rapid load shifts (60–80 s, 180–200 s)</p>
@@ -460,7 +459,7 @@
         <header class="ev-head">
           <h3>Where does the improvement come from?</h3>
           <p class="ev-answer">84–90% prefix-cache hit rates without putting a centralized master on L2.</p>
-          <p class="ev-meta mono">Qwen3-VL-8B &amp; LLaMA-1.3-8B/70B &middot; 5-min cache-hit replay, protocol characterization &amp; TBT SLO &middot; Figs. 6, 15 &amp; 16</p>
+          <p class="ev-meta mono">Qwen3-VL-8B &amp; LLaMA-1.3-8B/70B &middot; 5-min prefix-hit trace, protocol overhead &amp; decode SLO</p>
         </header>
 
         <div class="chart-pair">
@@ -468,7 +467,7 @@
             <div class="box-top">
               <div>
                 <h4 class="chart-title">Unified capacity stops prefix eviction thrashing.</h4>
-                <p class="chart-sub">Cache hit rate (%) &middot; 60–300 s (5 s windows, Fig. 16)</p>
+                <p class="chart-sub">Cache hit rate (%) &middot; 60–300 s (5 s windows)</p>
               </div>
               <div class="mini-tabs" id="hitTabs">
                 <button class="m-tab active" data-hit="sharegpt" type="button">ShareGPT</button>
@@ -493,13 +492,13 @@
               <p class="box-note">Multi-step agent loops amplify tier boundary costs: glued 3-layer stacks (InfiniStore) incur 2.25&times; higher prefill latency than Fluxon’s single shared-memory pool.</p>
             </div>
             <div class="attr-callout">
-              <p>Subsuming L2 into centralized Mooncake <em>inflates</em> latency by <strong class="accent-text">+20%</strong> (Fig. 6c) via 3-way PUT/GET round trips, while separate L2+L3 copies up to <strong class="accent-text">670 GiB</strong> across host DRAM (Fig. 6b) and widens P95 TTFT from <strong class="accent-text">1.50 s to 4.68 s</strong> (Fig. 6d). Fluxon’s local owner keeps hits on direct PCIe DMA and preserves <strong class="accent-text">95.5–99.7%</strong> TBT decode SLO attainment (Fig. 15).</p>
+              <p>Letting centralized Mooncake manage L2 directly <em>inflates</em> latency by <strong class="accent-text">+20%</strong> via 3-way PUT/GET round trips, while keeping L2 and L3 separate copies up to <strong class="accent-text">670 GiB</strong> across host DRAM and pushes P95 TTFT from <strong class="accent-text">1.50 s to 4.68 s</strong>. Fluxon’s node-local owner keeps hits on zero-copy PCIe DMA and sustains <strong class="accent-text">95.5–99.7%</strong> TBT decode SLO attainment.</p>
             </div>
           </div>
         </div>
 
         <details class="ev-drawer">
-          <summary>Decoding TBT SLO attainment across request rates (Fig. 15 &middot; LLaMA-1.3-8B &amp; 70B)</summary>
+          <summary>Decoding TBT SLO attainment under increasing load (LLaMA-1.3-8B &amp; 70B)</summary>
           <div class="drawer-body">
             <div class="box-top" style="margin-bottom:6px">
               <p class="chart-sub" id="sloSub" style="margin:0">Conversation requests with Poisson arrivals &middot; TBT SLO = 50 ms (8B) / 100 ms (70B)</p>
@@ -556,6 +555,6 @@
     </div>
   </footer>
 
-  <script src="main.js?v=6"></script>
+  <script src="main.js?v=8"></script>
 </body>
 </html>

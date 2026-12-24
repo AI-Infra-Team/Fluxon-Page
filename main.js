@@ -450,7 +450,7 @@
     if (curEvTab === 'traces') {
       const d = T2_FULL[curTraceModel];
       const is8b = curTraceModel === '8b';
-      $('#evWholeMeta').textContent = `Table 2 · ${d.label} · Kimi Conversation & Tool&Agent production traces`;
+      $('#evWholeMeta').textContent = `${d.label} · Kimi Conversation & Tool&Agent production traces`;
       $('#evTitleL').textContent = `Average time to first token (${is8b ? 'Qwen3-VL-8B' : 'Qwen3-VL-32B'})`;
       $('#evSubL').textContent = 'Seconds · lower is better';
       $('#evTitleR').textContent = `Average time per output token (${is8b ? 'Qwen3-VL-8B' : 'Qwen3-VL-32B'})`;
@@ -484,7 +484,7 @@
         ? `On <b>Kimi production traces (Qwen3-VL-8B)</b>, Fluxon achieves the lowest average TTFT and TPOT in every workload — cutting TTFT by <b>18.4–21.5%</b> vs. HiCache + Mooncake (<b>2.25×</b> faster than InfiniStore on Tool&amp;Agent) and reducing Tool&amp;Agent TPOT from 96.0 ms to <b>40.4 ms</b>.`
         : `On <b>Qwen3-VL-32B (2×TP=2)</b>, Fluxon lowers Conversation average TTFT from 8.44 s to <b>6.78 s (−19.7%)</b> and TPOT from 59.2 ms to <b>50.5 ms</b>, while maintaining the lowest average TTFT (<b>36.8 s</b>) and P99 tail latency (<b>93.0 s</b>) under heavy Tool&amp;Agent eviction pressure.`;
     } else if (curEvTab === 'models') {
-      $('#evWholeMeta').textContent = 'Fig. 14 · ShareGPT Poisson rate sweep · average TTFT at the highest evaluated request rate';
+      $('#evWholeMeta').textContent = 'ShareGPT Poisson load sweep · average TTFT at peak request rate';
       $('#evTitleL').textContent = '8B models at peak load (40 req/s)';
       $('#evSubL').textContent = 'Avg TTFT (s) · 4 instances (TP=1) · lower is better';
       $('#evTitleR').textContent = '32B & 70B models at peak load (16 req/s)';
@@ -514,7 +514,7 @@
 
       $('#evWholeTake').innerHTML = `Fluxon remains the <b>lowest-latency system at every tested rate across all four models</b> — reducing peak-rate TTFT over HiCache + Mooncake by <b>23.4%</b> (Qwen-8B), <b>40.2%</b> (Qwen-32B), <b>44.7% / 1.81×</b> (LLaMA-8B), and <b>14.9%</b> (LLaMA-70B) as unified pooling prevents queuing-induced recomputation.`;
     } else {
-      $('#evWholeMeta').textContent = 'Fig. 18 · Qwen3-VL-8B · NVMe SSD storage scaling (Tool&Agent) & multi-node H100 scaling (Conversation)';
+      $('#evWholeMeta').textContent = 'Qwen3-VL-8B · NVMe SSD storage scaling (Tool&Agent) & multi-node H100 scaling (Conversation)';
       $('#evTitleL').textContent = 'SSD storage capacity scalability';
       $('#evSubL').textContent = 'Avg TTFT (s) · 512 GiB DRAM node · lower is better';
       $('#evTitleR').textContent = 'Multi-node cluster scalability';
@@ -549,7 +549,7 @@
         callout: { groupIdx: 0, fromSeriesIdx: 1, toSeriesIdx: 2, label: '−20.6%' },
       });
 
-      $('#evWholeTake').innerHTML = `Fluxon is fastest at every SSD capacity from <b>512 GiB (2.91 s)</b> to <b>3 TiB (2.51 s)</b> while avoiding LMCache’s non-monotonic spikes (4.05 s), and keeps <b>P99 TTFT</b> below the strongest baseline across <b>8 GPUs (−20.6%)</b>, <b>16 GPUs (−3.3%)</b>, and <b>32 GPUs (−5.8%)</b> as offered load scales with cluster size.`;
+      $('#evWholeTake').innerHTML = `Fluxon is fastest at every SSD capacity from <b>512 GiB (2.91 s)</b> to <b>3 TiB (2.51 s)</b> while avoiding LMCache’s non-monotonic spikes (4.05 s), and keeps <b>P99 TTFT</b> below HiCache + Mooncake across <b>8 GPUs (−20.6%)</b>, <b>16 GPUs (−3.3%)</b>, and <b>32 GPUs (−5.8%)</b> as offered load scales with cluster size.`;
     }
   }
 
@@ -571,7 +571,7 @@
       { k: 'hi', name: 'HiCache + Mooncake' },
       { k: 'lm', name: 'LMCache + Mooncake' },
       { k: 'inf', name: 'InfiniStore (HiCache + AIBrix)' },
-      { k: 'fx', name: 'Fluxon (Ours)', hl: true },
+      { k: 'fx', name: 'Fluxon', hl: true },
     ];
     const blockRows = (tag, d) => `
       <tr class="subhdr"><td colspan="9">${tag}</td></tr>
@@ -594,8 +594,8 @@
         </tr>
       </thead>
       <tbody>
-        ${blockRows('(a) Qwen3-VL-8B · 4 instances (TP=1)', T2_FULL['8b'])}
-        ${blockRows('(b) Qwen3-VL-32B · 2 instances (TP=2)', T2_FULL['32b'])}
+        ${blockRows('Qwen3-VL-8B · 4 instances (TP=1)', T2_FULL['8b'])}
+        ${blockRows('Qwen3-VL-32B · 2 instances (TP=2)', T2_FULL['32b'])}
       </tbody>`;
   })();
 
@@ -645,7 +645,7 @@
       const tSec = FIG17.t[idx];
       const phaseIdx = idx < 6 ? 0 : idx < 13 ? 1 : 2;
       const phaseNames = ['RAMP & BURSTS', 'PEAK SURGE', 'SHIFTING WAVES'];
-      const lagNote = (tSec === 80 || tSec === 200) ? ' · EWMA ADAPTATION' : '';
+      const lagNote = (tSec === 80 || tSec === 200) ? ' · BOUNDARY SHIFT' : '';
       lbl.textContent = `TRACE ${tSec - 20}–${tSec} S / 400 S · ${phaseNames[phaseIdx]}${lagNote}`;
       fill.style.width = `${((idx + 1) / n) * 100}%`;
       phaseBtns.forEach((b, bi) => b.classList.toggle('active', bi === phaseIdx));
